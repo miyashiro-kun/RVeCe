@@ -34,7 +34,7 @@ jobs:
           pip install "numpy<2" onnx==1.16.0 onnxruntime==1.18.0 scipy gdown
 
       - name: Get RVC source (for the model definition)
-        run: git clone --depth 1 https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI.git rvc_repo
+        run: git clone --depth 1 --branch 2.2.231006 https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI.git rvc_repo
 
       - name: Download model from link (optional)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.model_url != '' }}
