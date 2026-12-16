@@ -3,6 +3,10 @@ name: Convert RVC model to ONNX
 on:
   workflow_dispatch:
     inputs:
+      model_url:
+        description: "Direct link(s) to your .pth (GitHub Release, Hugging Face /resolve/ link, Google Drive). Separate several with spaces. Leave empty to use files in models/"
+        type: string
+        default: ""
       download_base_models:
         description: "Also download the matching HuBERT + RMVPE ONNX files"
         type: boolean
@@ -27,15 +31,49 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cpu
-          pip install "numpy<2" onnx==1.16.0 onnxruntime==1.18.0 scipy
+          pip install "numpy<2" onnx==1.16.0 onnxruntime==1.18.0 scipy gdown
 
       - name: Get RVC source (for the model definition)
         run: git clone --depth 1 https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI.git rvc_repo
 
+      - name: Download model from link (optional)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.model_url != '' }}
+        env:
+          MODEL_URLS: ${{ inputs.model_url }}
+        run: |
+          mkdir -p models
+          i=0
+          for url in $MODEL_URLS; do
+            i=$((i+1))
+            name=$(basename "${url%%\?*}")
+            case "$name" in *.pth) ;; *) name="model_$i.pth" ;; esac
+            echo "Downloading $url -> models/$name"
+            if echo "$url" | grep -q "drive.google.com"; then
+              gdown --fuzzy "$url" -O "models/$name"
+            else
+              curl -L --fail --retry 3 -o "models/$name" "$url"
+            fi
+          done
+          ls -la models
+
+      - name: Join split parts (optional)
+        run: |
+          shopt -s nullglob
+          for first in models/*.pth.part000; do
+            base="${first%.part000}"
+            echo "Joining parts into $base"
+            cat "$base".part* > "$base"
+            rm "$base".part*
+          done
+          ls -la models
+
       - name: Convert .pth files in models/
+        env:
+          EVENT: ${{ github.event_name }}
+          DL_BASE: ${{ inputs.download_base_models }}
         run: |
           EXTRA=""
-          if [ "${{ github.event_name }}" != "workflow_dispatch" ] || [ "${{ inputs.download_base_models }}" = "true" ]; then
+          if [ "$EVENT" != "workflow_dispatch" ] || [ "$DL_BASE" = "true" ]; then
             EXTRA="--download-base"
           fi
           python tools/convert_rvc.py --rvc rvc_repo --input models --output out $EXTRA
