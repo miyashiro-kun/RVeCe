@@ -95,4 +95,20 @@
     <string name="msg_chunk_synth">Membuat suara bagian %1$d dari %2$d …</string>
     <string name="msg_editor_mismatch">Audio aktif berasal dari riwayat. Konversi atau render ulang dulu untuk memutar di editor.</string>
     <string name="cd_editor_play">Putar atau hentikan dari posisi penanda</string>
+    <string name="fx_title">Pembersih suara</string>
+    <string name="fx_sub">Dipakai ke rekaman dan file WAV sebelum diubah. Naikkan kalau hasilnya masih berisik.</string>
+    <string name="fx_hw">Peredam noise bawaan HP</string>
+    <string name="fx_nr">Pengurang noise: %1$d%%</string>
+    <string name="fx_nr_hint">Mengurangi desis dan dengung latar</string>
+    <string name="fx_gate">Noise gate: %1$d%%</string>
+    <string name="fx_gate_hint">Membisukan suara saat kamu tidak bicara</string>
+    <string name="fx_comp">Kompresor: %1$d%%</string>
+    <string name="fx_comp_hint">Meratakan volume keras dan pelan</string>
+    <string name="fx_hp">Filter dengung rendah: %1$d Hz</string>
+    <string name="fx_hp_off">Filter dengung rendah: mati</string>
+    <string name="fx_hp_hint">Memotong getaran dan hembusan angin</string>
+    <string name="fx_reset">Atur ulang</string>
+    <string name="fx_reprocess">Proses ulang rekaman terakhir</string>
+    <string name="msg_cleaning">Membersihkan suara …</string>
+    <string name="msg_no_recording">Belum ada rekaman</string>
 </resources>

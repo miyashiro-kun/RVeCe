@@ -34,6 +34,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import java.io.File
@@ -104,6 +105,11 @@ class MainActivity : AppCompatActivity() {
     /** True bila berkas hasil di disk sama dengan yang tergambar di editor (bukan dari riwayat). */
     private var outMatchesEditor = false
 
+    /** Rekaman mentah terakhir (16 kHz), supaya bisa diproses ulang dengan pengaturan pembersih lain. */
+    @Volatile private var lastRaw: FloatArray? = null
+    private lateinit var switchHw: MaterialSwitch
+    private val fxDefaults = mapOf("fx_nr" to 50f, "fx_gate" to 30f, "fx_comp" to 30f, "fx_hp" to 80f)
+
     private val outFile get() = File(getExternalFilesDir(null) ?: filesDir, "rvc_output.wav")
 
     private val pickModel = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -169,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         setupHome()
         setupTts()
         setupRecord()
+        setupCleaner()
         setupEditor()
         setupPlayer()
         setupModels()
@@ -289,6 +296,69 @@ class MainActivity : AppCompatActivity() {
                     ripple.animate().scaleX(1f + level * 0.7f).scaleY(1f + level * 0.7f)
                         .setDuration(70).start()
                 }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ cleaner
+
+    private fun setupCleaner() {
+        val prefs = getPreferences(MODE_PRIVATE)
+        switchHw = findViewById(R.id.switchHw)
+        switchHw.isChecked = prefs.getBoolean("fx_hw", true)
+        switchHw.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("fx_hw", on).apply() }
+
+        fun bind(sliderId: Int, labelId: Int, key: String, text: (Int) -> String) {
+            val slider = findViewById<Slider>(sliderId)
+            val label = findViewById<TextView>(labelId)
+            slider.value = prefs.getFloat(key, fxDefaults.getValue(key)).coerceIn(slider.valueFrom, slider.valueTo)
+            label.text = text(slider.value.toInt())
+            slider.addOnChangeListener { _, v, _ ->
+                label.text = text(v.toInt())
+                prefs.edit().putFloat(key, v).apply()
+            }
+        }
+        bind(R.id.sliderNr, R.id.tvNr, "fx_nr") { getString(R.string.fx_nr, it) }
+        bind(R.id.sliderGate, R.id.tvGate, "fx_gate") { getString(R.string.fx_gate, it) }
+        bind(R.id.sliderComp, R.id.tvComp, "fx_comp") { getString(R.string.fx_comp, it) }
+        bind(R.id.sliderHp, R.id.tvHp, "fx_hp") {
+            if (it == 0) getString(R.string.fx_hp_off) else getString(R.string.fx_hp, it)
+        }
+
+        findViewById<View>(R.id.btnFxReset).setOnClickListener {
+            findViewById<Slider>(R.id.sliderNr).value = fxDefaults.getValue("fx_nr")
+            findViewById<Slider>(R.id.sliderGate).value = fxDefaults.getValue("fx_gate")
+            findViewById<Slider>(R.id.sliderComp).value = fxDefaults.getValue("fx_comp")
+            findViewById<Slider>(R.id.sliderHp).value = fxDefaults.getValue("fx_hp")
+            switchHw.isChecked = true
+        }
+        findViewById<View>(R.id.btnReprocess).setOnClickListener {
+            val raw = lastRaw ?: return@setOnClickListener note(getString(R.string.msg_no_recording))
+            cleanAndProcess(raw)
+        }
+    }
+
+    /** Pengaturan pembersih saat ini. Harus dibaca di thread UI. */
+    private fun currentFx() = AudioFx.Settings(
+        noise = findViewById<Slider>(R.id.sliderNr).value / 100f,
+        gate = findViewById<Slider>(R.id.sliderGate).value / 100f,
+        comp = findViewById<Slider>(R.id.sliderComp).value / 100f,
+        highPassHz = findViewById<Slider>(R.id.sliderHp).value
+    )
+
+    /** Membersihkan audio 16 kHz di thread kerja, lalu mengubahnya. */
+    private fun cleanAndProcess(audio16k: FloatArray) {
+        val fx = currentFx()
+        if (!fx.active) return process(audio16k)
+        status(getString(R.string.msg_cleaning))
+        busy(true)
+        worker.execute {
+            try {
+                process(AudioFx.apply(audio16k, fx))
+            } catch (e: Throwable) {
+                runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
+            } finally {
+                busy(false)
             }
         }
     }
@@ -753,7 +823,7 @@ class MainActivity : AppCompatActivity() {
         if (!requireModels()) return
         stopPlayback()
         waveLive.clear()
-        recorder.start()
+        recorder.start(switchHw.isChecked)
         recording = true
         recordStartMs = SystemClock.elapsedRealtime()
         fabRecord.setImageResource(R.drawable.ic_stop)
@@ -771,18 +841,23 @@ class MainActivity : AppCompatActivity() {
         ripple.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
         val audio = recorder.stop()
         waveLive.clear()
-        process(audio)
+        lastRaw = audio
+        cleanAndProcess(audio)
     }
 
     private fun convertWavUri(uri: Uri) {
         if (!requireModels()) return
+        val fx = currentFx()
+        status(getString(R.string.msg_cleaning))
         busy(true)
         worker.execute {
             try {
                 val tmp = File(cacheDir, "input.wav")
                 contentResolver.openInputStream(uri)!!.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
                 val pcm = AudioUtils.readWav(tmp)
-                process(AudioUtils.resample(pcm.samples, pcm.sampleRate, 16000))
+                val raw = AudioUtils.resample(pcm.samples, pcm.sampleRate, 16000)
+                lastRaw = raw
+                process(AudioFx.apply(raw, fx))
             } catch (e: Throwable) {
                 runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
             } finally {

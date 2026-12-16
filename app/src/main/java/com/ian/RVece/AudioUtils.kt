@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.NoiseSuppressor
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -90,12 +92,14 @@ object AudioUtils {
         private var thread: Thread? = null
         @Volatile private var running = false
         private val chunks = ArrayList<ShortArray>()
+        private val effects = ArrayList<AudioEffect>()
 
         /** Called from the recording thread with the RMS level (0..1) of each ~64 ms block. */
         @Volatile var onLevel: ((Float) -> Unit)? = null
 
         @SuppressLint("MissingPermission")
-        fun start() {
+        /** @param builtInNoise nyalakan peredam noise bawaan HP bila tersedia */
+        fun start(builtInNoise: Boolean = false) {
             val rate = 16000
             val minBuf = AudioRecord.getMinBufferSize(
                 rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
@@ -106,6 +110,12 @@ object AudioUtils {
                 max(minBuf, rate)
             )
             record = rec
+            effects.clear()
+            if (builtInNoise && NoiseSuppressor.isAvailable()) {
+                try {
+                    NoiseSuppressor.create(rec.audioSessionId)?.let { it.setEnabled(true); effects.add(it) }
+                } catch (_: Throwable) {}
+            }
             chunks.clear()
             running = true
             rec.startRecording()
@@ -127,6 +137,8 @@ object AudioUtils {
             running = false
             thread?.join()
             record?.stop()
+            effects.forEach { try { it.release() } catch (_: Throwable) {} }
+            effects.clear()
             record?.release()
             record = null
             val total = synchronized(chunks) { chunks.sumOf { it.size } }
