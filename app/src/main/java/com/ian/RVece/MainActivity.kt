@@ -377,6 +377,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnFlat).setOnClickListener { editor.applyFlatten() }
         findViewById<View>(R.id.btnUp).setOnClickListener { editor.applyShift(1) }
         findViewById<View>(R.id.btnDown).setOnClickListener { editor.applyShift(-1) }
+        findViewById<View>(R.id.btnClearSel).setOnClickListener { editor.clearSelection() }
         findViewById<View>(R.id.btnUndo).setOnClickListener { editor.undo() }
         findViewById<View>(R.id.btnReset).setOnClickListener { editor.reset() }
         findViewById<View>(R.id.btnRender).setOnClickListener { renderEdited() }

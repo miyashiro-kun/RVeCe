@@ -47,6 +47,9 @@ class PitchEditorView @JvmOverloads constructor(
     private var selEnd = -1
     private var lastFrame = -1
     private var lastMidi = 0f
+    private var dragging = false
+    private var dragX = 0f
+    private var dragY = 0f
 
     private val dp = resources.displayMetrics.density
     private val ppf = 3f * dp          // pixels per frame
@@ -99,6 +102,8 @@ class PitchEditorView @JvmOverloads constructor(
         viewTreeObserver.removeOnScrollChangedListener(onScroll)
         isScrubbing = false
         removeCallbacks(edgeScroll)
+        dragging = false
+        removeCallbacks(dragScroll)
         super.onDetachedFromWindow()
     }
 
@@ -115,6 +120,14 @@ class PitchEditorView @JvmOverloads constructor(
     }
 
     fun getCurve(): FloatArray = f0.copyOf()
+
+    val hasSelection get() = selStart >= 0
+
+    /** Membatalkan seleksi; alat edit kembali berlaku untuk seluruh klip. */
+    fun clearSelection() {
+        selStart = -1; selEnd = -1
+        invalidate()
+    }
 
     /** Gelombang suara hasil, satu nilai (0..1) per frame, digambar samar di dasar grafik. */
     fun setWave(peaks: FloatArray) {
@@ -338,6 +351,33 @@ class PitchEditorView @JvmOverloads constructor(
         }
     }
 
+    /** Saat jari menyentuh tepi layar sambil menyeleksi/menggambar/menghapus, grafik ikut menggulir. */
+    private val dragScroll = object : Runnable {
+        override fun run() {
+            if (!dragging) return
+            val sv = parent as? HorizontalScrollView
+            if (sv != null) {
+                getLocalVisibleRect(visible)
+                val zone = 56f * dp
+                val dx = when {
+                    dragX < visible.left + zone -> -(visible.left + zone - dragX) / zone * 14f * dp
+                    dragX > visible.right - zone -> (dragX - (visible.right - zone)) / zone * 14f * dp
+                    else -> 0f
+                }
+                if (dx != 0f) {
+                    val before = sv.scrollX
+                    sv.scrollBy(dx.toInt(), 0)
+                    val moved = sv.scrollX - before
+                    if (moved != 0) {
+                        dragX += moved
+                        handle(dragX, dragY)
+                    }
+                }
+            }
+            postOnAnimation(this)
+        }
+    }
+
     private fun scrubTo(x: Float) {
         playheadMs = ((x / ppf) * 10f).toInt().coerceIn(0, totalMs)
         invalidate()
@@ -370,20 +410,30 @@ class PitchEditorView @JvmOverloads constructor(
                 parent?.requestDisallowInterceptTouchEvent(true)
                 if (mode == Mode.DRAW || mode == Mode.ERASE) pushUndo()
                 lastFrame = -1
-                handle(e)
+                dragging = true
+                dragX = e.x; dragY = e.y
+                postOnAnimation(dragScroll)
+                handle(dragX, dragY)
             }
-            MotionEvent.ACTION_MOVE -> handle(e)
+            MotionEvent.ACTION_MOVE -> {
+                dragX = e.x; dragY = e.y
+                handle(dragX, dragY)
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                removeCallbacks(dragScroll)
                 lastFrame = -1
+                // Sentuhan singkat di mode Pilih (tanpa menggeser) membatalkan seleksi.
+                if (mode == Mode.SELECT && selStart == selEnd) { selStart = -1; selEnd = -1 }
                 invalidate()
             }
         }
         return true
     }
 
-    private fun handle(e: MotionEvent) {
-        val frame = (e.x / ppf).toInt().coerceIn(0, f0.size - 1)
-        val midi = yToMidi(e.y)
+    private fun handle(x: Float, y: Float) {
+        val frame = (x / ppf).toInt().coerceIn(0, f0.size - 1)
+        val midi = yToMidi(y)
         when (mode) {
             Mode.DRAW -> {
                 if (lastFrame < 0) {
