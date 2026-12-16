@@ -20,13 +20,13 @@
             style="@style/Text.PageTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/models_title" />
+            android:text="@string/library_title" />
 
         <TextView
             style="@style/Text.PageSubtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/models_sub" />
+            android:text="@string/library_sub" />
 
         <LinearLayout
             android:id="@+id/modelList"

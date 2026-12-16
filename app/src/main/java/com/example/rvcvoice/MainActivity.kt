@@ -341,7 +341,7 @@ class MainActivity : AppCompatActivity() {
         list.removeAllViews()
         val names = store.names()
         if (names.isEmpty()) {
-            list.addView(TextView(this).apply { setText(R.string.models_empty) })
+            list.addView(TextView(this).apply { setText(R.string.library_empty) })
             return
         }
         val outlined = com.google.android.material.R.attr.materialButtonOutlinedStyle

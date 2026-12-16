@@ -73,9 +73,9 @@
     <string name="msg_render_edit">Merender pitch hasil edit …</string>
     <string name="msg_rendered">Selesai dalam %1$.1f detik</string>
     <string name="nav_models">Model</string>
-    <string name="models_title">Model RVC</string>
-    <string name="models_sub">Ketuk model untuk memakainya.</string>
-    <string name="models_empty">Belum ada model. Pilih ketiga file di Beranda, beri nama, lalu simpan.</string>
+    <string name="library_title">Model RVC</string>
+    <string name="library_sub">Ketuk model untuk memakainya.</string>
+    <string name="library_empty">Belum ada model. Pilih ketiga file di Beranda, beri nama, lalu simpan.</string>
     <string name="model_name">Nama model</string>
     <string name="model_save">Simpan model</string>
     <string name="model_delete">Hapus</string>
