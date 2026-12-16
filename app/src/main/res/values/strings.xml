@@ -47,6 +47,7 @@
     <string name="tool_flat">Robot</string>
     <string name="tool_up">+1 semiton</string>
     <string name="tool_down">−1 semiton</string>
+    <string name="tool_clear_sel">Batal seleksi</string>
     <string name="tool_undo">Urungkan</string>
     <string name="tool_reset">Reset</string>
     <string name="render_again">Render ulang</string>
