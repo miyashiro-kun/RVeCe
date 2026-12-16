@@ -38,6 +38,9 @@
     <string name="editor_sub">Geser penanda di penggaris waktu untuk mendengarkan, lalu gambar ulang nadanya dan render ulang.</string>
     <string name="legend_orig">Asli</string>
     <string name="legend_edit">Hasil edit</string>
+    <string name="editor_mode">Mode</string>
+    <string name="editor_tools">Alat</string>
+    <string name="editor_tools_hint">Berlaku untuk bagian yang dipilih, atau seluruh klip bila tidak ada seleksi.</string>
     <string name="mode_scroll">Geser</string>
     <string name="mode_draw">Gambar</string>
     <string name="mode_erase">Hapus</string>
