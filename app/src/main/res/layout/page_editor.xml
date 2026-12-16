@@ -182,6 +182,12 @@
                         android:layout_height="wrap_content"
                         android:text="@string/tool_down" />
                     <com.google.android.material.chip.Chip
+                        android:id="@+id/btnClearSel"
+                        style="@style/Widget.Material3.Chip.Assist"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/tool_clear_sel" />
+                    <com.google.android.material.chip.Chip
                         android:id="@+id/btnUndo"
                         style="@style/Widget.Material3.Chip.Assist"
                         android:layout_width="wrap_content"
