@@ -420,6 +420,6 @@ class RvcEngine {
         const val MIN_VOICED = 6
     }
 }
-IN_VOICED = 6
-    }
-}
+```[span_0](start_span)[span_0](end_span)
+
+*(Catatan: `AudioFx.kt` dan `AudioUtils.kt` tidak perlu diubah strukturnya, cukup pastikan preset `noise` dan `gate` tidak terlalu agresif saat runtime.)*
