@@ -33,8 +33,8 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -367,8 +367,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupEditor() {
-        findViewById<ChipGroup>(R.id.chipGroupMode).setOnCheckedStateChangeListener { _, ids ->
-            editor.mode = when (ids.firstOrNull()) {
+        findViewById<MaterialButtonToggleGroup>(R.id.chipGroupMode).addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            editor.mode = when (id) {
                 R.id.chipDraw -> PitchEditorView.Mode.DRAW
                 R.id.chipErase -> PitchEditorView.Mode.ERASE
                 R.id.chipSelect -> PitchEditorView.Mode.SELECT
