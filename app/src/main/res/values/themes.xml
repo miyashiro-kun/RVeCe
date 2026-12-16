@@ -72,6 +72,58 @@
         <item name="android:textStyle">bold</item>
     </style>
 
+    <!-- Editor pitch: pilihan mode (segmented) -->
+    <style name="Button.Mode" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:minHeight">68dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingStart">4dp</item>
+        <item name="android:paddingEnd">4dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/mode_fg</item>
+        <item name="android:checkable">true</item>
+        <item name="iconTint">@color/mode_fg</item>
+        <item name="iconGravity">top</item>
+        <item name="iconSize">22dp</item>
+        <item name="iconPadding">4dp</item>
+        <item name="backgroundTint">@color/mode_bg</item>
+        <item name="strokeColor">@color/outline_variant</item>
+        <item name="cornerRadius">16dp</item>
+    </style>
+
+    <!-- Editor pitch: tombol alat (ikon di atas, label di bawah) -->
+    <style name="Button.Tool" parent="Widget.Material3.Button.TonalButton">
+        <item name="android:minHeight">76dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingStart">4dp</item>
+        <item name="android:paddingEnd">4dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:textColor">@color/on_surface</item>
+        <item name="iconTint">@color/secondary</item>
+        <item name="iconGravity">top</item>
+        <item name="iconSize">24dp</item>
+        <item name="iconPadding">6dp</item>
+        <item name="backgroundTint">@color/surface_variant</item>
+        <item name="cornerRadius">16dp</item>
+    </style>
+
+    <!-- Editor pitch: tombol sekunder (Urungkan, Reset) -->
+    <style name="Button.Action" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:minHeight">52dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/on_surface</item>
+        <item name="iconTint">@color/on_surface_variant</item>
+        <item name="iconSize">20dp</item>
+        <item name="strokeColor">@color/outline</item>
+        <item name="cornerRadius">16dp</item>
+    </style>
+
     <style name="ShapeOverlay.Circle" parent="">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">50%</item>
