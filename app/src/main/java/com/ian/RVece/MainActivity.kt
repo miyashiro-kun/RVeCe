@@ -14,10 +14,13 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.text.TextUtils
 import android.view.animation.DecelerateInterpolator
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -683,6 +686,52 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyOrientation(newConfig)
+    }
+
+    // ------------------------------------------------------- swipe antar tab
+
+    private val tabIds = listOf(R.id.nav_home, R.id.nav_tts, R.id.nav_record, R.id.nav_editor, R.id.nav_models)
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
+    private var swipeOk = false
+
+    /**
+     * Geser horizontal di area kosong pindah tab (kiri = berikutnya, kanan = sebelumnya).
+     * Hanya mengamati sentuhan, tidak mengambilnya. Gesture yang dimulai di slider, kolom teks, area
+     * gulir horizontal (editor pitch), mini player, atau bilah navigasi tidak dihitung.
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeDownX = ev.rawX; swipeDownY = ev.rawY
+                swipeOk = !hitsSwipeBlocker(root, ev.rawX, ev.rawY)
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> swipeOk = false
+        }
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_UP && swipeOk) {
+            swipeOk = false
+            val dx = ev.rawX - swipeDownX
+            val dy = ev.rawY - swipeDownY
+            if (abs(dx) > 72f * resources.displayMetrics.density && abs(dx) > abs(dy) * 2f) {
+                val next = tabIds.indexOf(bottomNav.selectedItemId) + if (dx < 0) 1 else -1
+                if (next in tabIds.indices) bottomNav.selectedItemId = tabIds[next]
+            }
+        }
+        return handled
+    }
+
+    private fun hitsSwipeBlocker(v: View, x: Float, y: Float): Boolean {
+        if (v.visibility != View.VISIBLE) return false
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        if (x < loc[0] || x > loc[0] + v.width || y < loc[1] || y > loc[1] + v.height) return false
+        if (v is HorizontalScrollView || v is Slider || v is EditText || v is SwipeDismissCard ||
+            v is BottomNavigationView || v is PitchEditorView) return true
+        if (v is ViewGroup) for (i in 0 until v.childCount) {
+            if (hitsSwipeBlocker(v.getChildAt(i), x, y)) return true
+        }
+        return false
     }
 
     // ---------------------------------------------------------- navigation
