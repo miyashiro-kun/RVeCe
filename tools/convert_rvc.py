@@ -24,13 +24,49 @@ RMVPE_URL = "https://huggingface.co/Scicom-intl/rmvpe-onnx/resolve/main/rmvpe.on
 SR_MAP = {"32k": 32000, "40k": 40000, "48k": 48000}
 
 
+def relax_traced_ints(rvc_root):
+    """attentions.py casts the sequence length with int(), which freezes it to the dummy
+    export length (200 frames) inside the ONNX graph. Drop the casts so the length stays
+    dynamic. Only edits the throw-away RVC clone."""
+    import re
+    for path in glob.glob(os.path.join(rvc_root, "**", "infer_pack", "attentions.py"), recursive=True):
+        with open(path, newline="") as f:
+            src = f.read()
+        new = src.replace("int(length * (length - 1))", "(length * (length - 1))")
+        new = new.replace("int(length**2)", "(length**2)")
+        new = re.sub(r"\bint\(length\)", "length", new)
+        if new != src:
+            with open(path, "w", newline="") as f:
+                f.write(new)
+            print(f"  patched {path} (dynamic sequence length)")
+
+
 def import_synth(rvc_root):
+    relax_traced_ints(rvc_root)
     sys.path.insert(0, rvc_root)
     try:
         from infer.lib.infer_pack.models_onnx import SynthesizerTrnMsNSFsidM
     except ImportError:
         from infer_pack.models_onnx import SynthesizerTrnMsNSFsidM  # older RVC layout
+    patch_flow(sys.modules[SynthesizerTrnMsNSFsidM.__module__])
     return SynthesizerTrnMsNSFsidM
+
+
+def patch_flow(mod):
+    """Some RVC tags changed modules.py to return (x, logdet) tuples in reverse mode while
+    models_onnx.py still expects a plain tensor ("'tuple' object has no attribute 'split'").
+    This makes the flow accept both."""
+    def forward(self, x, x_mask, g=None, reverse=False):
+        if not reverse:
+            for flow in self.flows:
+                x, _ = flow(x, x_mask, g=g, reverse=reverse)
+        else:
+            for flow in reversed(self.flows):
+                out = flow(x, x_mask, g=g, reverse=reverse)
+                x = out[0] if isinstance(out, tuple) else out
+        return x
+
+    mod.ResidualCouplingBlock.forward = forward
 
 
 def load_checkpoint(path):
@@ -103,7 +139,7 @@ def convert(pth, out_dir, synth_cls):
             onnx_path,
             dynamic_axes={"phone": [1], "pitch": [1], "pitchf": [1], "rnd": [2]},
             do_constant_folding=False,
-            opset_version=18,
+            opset_version=17,
             verbose=False,
             input_names=["phone", "phone_lengths", "pitch", "pitchf", "ds", "rnd"],
             output_names=["audio"],
