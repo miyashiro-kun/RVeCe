@@ -8,7 +8,6 @@ import java.io.File
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.util.Random
-import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -209,7 +208,8 @@ class RvcEngine {
      *  2) kesalahan oktaf (tepat 2x / 0,5x nada sekitarnya) yang berlangsung <= 300 ms dilipat balik;
      *  3) lonjakan pendek (<= 80 ms) yang jauh dari nada sekitarnya diinterpolasi;
      *  4) segmen bersuara < 60 ms (biasanya napas/derau) dibuang;
-     *  5) smoothing log-Hz berbobot [0.25, 0.50, 0.25] menjaga vibrato alami tanpa kurva bertangga.
+     *  5) median 5 frame menghaluskan sisa getaran.
+     * Nada yang memang berpindah jauh dan bertahan lama tidak disentuh.
      */
     private fun cleanF0(raw: FloatArray): FloatArray {
         val n = raw.size
@@ -266,7 +266,7 @@ class RvcEngine {
                 for (k in i until j) {
                     f[k] = if (l > 0f && r > 0f) {
                         val t = (k - i + 1).toFloat() / (j - i + 1)
-                        exp(ln(l.toDouble()) * (1 - t) + ln(r.toDouble()) * t).toFloat()
+                        Math.exp(ln(l.toDouble()) * (1 - t) + ln(r.toDouble()) * t).toFloat()
                     } else 0f
                 }
             }
@@ -283,17 +283,11 @@ class RvcEngine {
             i = j
         }
 
-        // 5) smoothing log-Hz berbobot agar intonasi halus (tidak bertangga seperti median filter)
+        // 5) median 5 frame
         val out = f.copyOf()
-        for (k in 0 until n) {
-            if (f[k] <= 0f) continue
-            val prev = if (k > 0 && f[k - 1] > 0f) f[k - 1] else f[k]
-            val next = if (k + 1 < n && f[k + 1] > 0f) f[k + 1] else f[k]
-            out[k] = exp(
-                0.25 * ln(prev.toDouble()) +
-                0.50 * ln(f[k].toDouble()) +
-                0.25 * ln(next.toDouble())
-            ).toFloat()
+        for (k in 0 until n) if (f[k] > 0f) {
+            val m = voicedMedian(f, k, 2)
+            if (m > 0f) out[k] = m
         }
         return out
     }
@@ -347,17 +341,12 @@ class RvcEngine {
         val pitchf = FloatArray(pLen)
         for (i in 0 until pLen) {
             System.arraycopy(feats[(lo + i) / 2], 0, phone, i * dim, dim)
-            val rawF = f0[lo + i] * factor
-            if (rawF <= 0f) {
-                pitchf[i] = 0f
-                pitch[i] = 1L
-            } else {
-                // Jaga frekuensi tetap di atas 45 Hz agar pulsa NSF-HiFiGAN tidak terputus-putus saat pitch low
-                val f = max(45f, rawF)
-                pitchf[i] = f
+            val f = f0[lo + i] * factor
+            pitchf[i] = f
+            pitch[i] = if (f <= 0f) 1L else {
                 val mel = 1127.0 * ln(1.0 + f / 700.0)
                 val c = (mel - melMin) * 254.0 / (melMax - melMin) + 1.0
-                pitch[i] = min(255.0, max(1.0, c)).roundToLong()
+                min(255.0, max(1.0, c)).roundToLong()
             }
         }
 
@@ -420,6 +409,3 @@ class RvcEngine {
         const val MIN_VOICED = 6
     }
 }
-```[span_0](start_span)[span_0](end_span)
-
-*(Catatan: `AudioFx.kt` dan `AudioUtils.kt` tidak perlu diubah strukturnya, cukup pastikan preset `noise` dan `gate` tidak terlalu agresif saat runtime.)*
