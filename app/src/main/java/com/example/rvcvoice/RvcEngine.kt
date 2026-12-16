@@ -1,0 +1,152 @@
+package com.example.rvcvoice
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import java.io.File
+import java.nio.FloatBuffer
+import java.nio.LongBuffer
+import java.util.Random
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToLong
+
+/**
+ * RVC inference with ONNX Runtime, split in two stages so pitch can be edited:
+ *   analyze():    audio (16k) -> ContentVec features + RMVPE f0   (slow, done once)
+ *   synthesize(): features + (edited) f0 -> RVC model -> audio     (re-run after edits)
+ */
+class RvcEngine {
+    class Analysis(val feats: Array<FloatArray>, val f0: FloatArray)
+
+    private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
+    private var synth: OrtSession? = null
+    private var hubert: OrtSession? = null
+    private var rmvpe: OrtSession? = null
+
+    val ready: Boolean get() = synth != null && hubert != null && rmvpe != null
+
+    private fun open(file: File): OrtSession {
+        val opts = OrtSession.SessionOptions()
+        opts.setIntraOpNumThreads(4)
+        return env.createSession(file.absolutePath, opts)
+    }
+
+    fun loadSynth(f: File) { synth?.close(); synth = open(f) }
+    fun loadHubert(f: File) { hubert?.close(); hubert = open(f) }
+    fun loadRmvpe(f: File) { rmvpe?.close(); rmvpe = open(f) }
+
+    fun describe(): String {
+        fun d(n: String, s: OrtSession?) =
+            if (s == null) "$n: not loaded" else "$n: in=${s.inputNames} out=${s.outputNames}"
+        return listOf(d("model", synth), d("hubert", hubert), d("rmvpe", rmvpe)).joinToString("\n")
+    }
+
+    fun analyze(audio16k: FloatArray): Analysis {
+        val hubert = hubert ?: error("HuBERT model not loaded")
+        val rmvpe = rmvpe ?: error("RMVPE model not loaded")
+
+        val feats: Array<FloatArray> = OnnxTensor.createTensor(
+            env, FloatBuffer.wrap(audio16k), longArrayOf(1, 1, audio16k.size.toLong())
+        ).use { t ->
+            hubert.run(mapOf(hubert.inputNames.first() to t)).use { r ->
+                val flat = flatten(r[0].value)
+                val dim = if (flat.size % 768 == 0) 768 else 256
+                val frames = flat.size / dim
+                Array(frames) { i -> flat.copyOfRange(i * dim, (i + 1) * dim) }
+            }
+        }
+
+        val rmvpeInputs = HashMap<String, OnnxTensor>()
+        val f0: FloatArray
+        try {
+            val names = rmvpe.inputNames.toList()
+            rmvpeInputs[names.first()] = OnnxTensor.createTensor(
+                env, FloatBuffer.wrap(audio16k), longArrayOf(1, audio16k.size.toLong())
+            )
+            for (n in names.drop(1)) {
+                if (n.contains("thresh", true)) {
+                    rmvpeInputs[n] = OnnxTensor.createTensor(env, floatArrayOf(0.03f))
+                }
+            }
+            f0 = rmvpe.run(rmvpeInputs).use { r -> flatten(r[0].value) }
+        } finally {
+            rmvpeInputs.values.forEach { it.close() }
+        }
+        return Analysis(feats, f0)
+    }
+
+    /** @param f0 pitch in Hz per 10 ms frame (0 = unvoiced); may be edited by the user. */
+    fun synthesize(a: Analysis, f0: FloatArray, pitchShift: Int): FloatArray {
+        val synth = synth ?: error("RVC model not loaded")
+        val feats = a.feats
+        require(feats.isNotEmpty()) { "No features" }
+        val dim = feats[0].size
+
+        val pLen = min(feats.size * 2, f0.size)
+        require(pLen > 0) { "Audio too short" }
+        val factor = 2.0.pow(pitchShift / 12.0).toFloat()
+        val melMin = 1127.0 * ln(1.0 + 50.0 / 700.0)
+        val melMax = 1127.0 * ln(1.0 + 1100.0 / 700.0)
+
+        val phone = FloatArray(pLen * dim)
+        val pitch = LongArray(pLen)
+        val pitchf = FloatArray(pLen)
+        for (i in 0 until pLen) {
+            System.arraycopy(feats[i / 2], 0, phone, i * dim, dim)
+            val f = f0[i] * factor
+            pitchf[i] = f
+            pitch[i] = if (f <= 0f) 1L else {
+                val mel = 1127.0 * ln(1.0 + f / 700.0)
+                val c = (mel - melMin) * 254.0 / (melMax - melMin) + 1.0
+                min(255.0, max(1.0, c)).roundToLong()
+            }
+        }
+
+        val rnd = FloatArray(192 * pLen)
+        val rng = Random()
+        for (i in rnd.indices) rnd[i] = rng.nextGaussian().toFloat()
+
+        val inputs = HashMap<String, OnnxTensor>()
+        try {
+            for (name in synth.inputNames) {
+                inputs[name] = when (name) {
+                    "phone" -> OnnxTensor.createTensor(
+                        env, FloatBuffer.wrap(phone), longArrayOf(1, pLen.toLong(), dim.toLong()))
+                    "phone_lengths" -> OnnxTensor.createTensor(
+                        env, LongBuffer.wrap(longArrayOf(pLen.toLong())), longArrayOf(1))
+                    "pitch" -> OnnxTensor.createTensor(
+                        env, LongBuffer.wrap(pitch), longArrayOf(1, pLen.toLong()))
+                    "pitchf" -> OnnxTensor.createTensor(
+                        env, FloatBuffer.wrap(pitchf), longArrayOf(1, pLen.toLong()))
+                    "ds", "sid" -> OnnxTensor.createTensor(
+                        env, LongBuffer.wrap(longArrayOf(0L)), longArrayOf(1))
+                    "rnd" -> OnnxTensor.createTensor(
+                        env, FloatBuffer.wrap(rnd), longArrayOf(1, 192, pLen.toLong()))
+                    else -> error("Unexpected model input '$name'. Inputs: ${synth.inputNames}")
+                }
+            }
+            return synth.run(inputs).use { r -> flatten(r[0].value) }
+        } finally {
+            inputs.values.forEach { it.close() }
+        }
+    }
+
+    private fun flatten(v: Any?): FloatArray = when (v) {
+        is FloatArray -> v
+        is Array<*> -> {
+            val parts = v.map { flatten(it) }
+            val out = FloatArray(parts.sumOf { it.size })
+            var p = 0
+            for (a in parts) { System.arraycopy(a, 0, out, p, a.size); p += a.size }
+            out
+        }
+        else -> error("Unsupported tensor output type: ${v?.javaClass}")
+    }
+
+    fun close() {
+        synth?.close(); hubert?.close(); rmvpe?.close()
+    }
+}

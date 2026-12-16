@@ -1,0 +1,12 @@
+<resources>
+    <color name="bg">#0E1318</color>
+    <color name="surface">#171E26</color>
+    <color name="stroke">#26313D</color>
+    <color name="teal">#39C5BB</color>
+    <color name="teal_dark">#1F8F87</color>
+    <color name="on_teal">#00201D</color>
+    <color name="pink">#FF4F9A</color>
+    <color name="violet">#7B5CFF</color>
+    <color name="text_secondary">#9AA7B4</color>
+    <color name="white">#FFFFFF</color>
+</resources>
