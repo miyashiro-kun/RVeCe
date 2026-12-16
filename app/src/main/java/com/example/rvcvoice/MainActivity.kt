@@ -2,6 +2,7 @@ package com.example.rvcvoice
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.media.MediaPlayer
 import android.net.Uri
@@ -12,8 +13,10 @@ import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var root: View
     private lateinit var bottomNav: BottomNavigationView
     private lateinit var pages: List<View>
+    private lateinit var splitPages: List<SplitPage>
     private lateinit var progress: LinearProgressIndicator
 
     private lateinit var tvReady: TextView
@@ -137,6 +141,7 @@ class MainActivity : AppCompatActivity() {
         setupRecord()
         setupEditor()
         setupPlayer()
+        setupOrientation()
 
         tts = TextToSpeech(this) { status -> ttsReady = status == TextToSpeech.SUCCESS }
         updatePitchLabels()
@@ -263,6 +268,32 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnSave).setOnClickListener {
             if (outFile.exists()) saveResult.launch("rvc_voice.wav") else note(getString(R.string.msg_nothing))
         }
+    }
+
+    private fun setupOrientation() {
+        fun page(id: Int) = findViewById<ScrollView>(id)
+        // Urutan harus sama dengan menu: Beranda, TTS, Rekam, Editor.
+        splitPages = listOf(
+            SplitPage(page(R.id.pageHome), left = setOf(0, 1, 2)),
+            SplitPage(page(R.id.pageTts), left = setOf(0, 1, 2)),
+            SplitPage(page(R.id.pageRecord), left = setOf(0, 1, 2)),
+            SplitPage(page(R.id.pageEditor), left = setOf(2, 3), leftWeight = 1.6f, fill = 2)
+        )
+        pages = splitPages.map { it.host }
+        // Cegah keyboard layar penuh saat mengetik di landscape.
+        etText.imeOptions = etText.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        applyOrientation(resources.configuration)
+    }
+
+    private fun applyOrientation(config: Configuration) {
+        val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+        splitPages.forEach { it.apply(landscape) }
+        bottomNav.setCompact(landscape)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyOrientation(newConfig)
     }
 
     // ---------------------------------------------------------- navigation
