@@ -58,7 +58,7 @@
                     android:contentDescription="@string/cd_play"
                     app:icon="@drawable/ic_play" />
 
-                <com.example.rvcvoice.WaveformView
+                <com.ian.RVece.WaveformView
                     android:id="@+id/resultWave"
                     android:layout_width="0dp"
                     android:layout_height="44dp"

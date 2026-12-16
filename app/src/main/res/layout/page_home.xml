@@ -89,7 +89,7 @@
                         android:text="@string/home_sub"
                         android:textColor="@color/on_surface" />
 
-                    <com.example.rvcvoice.WaveformView
+                    <com.ian.RVece.WaveformView
                         android:id="@+id/heroWave"
                         android:layout_width="match_parent"
                         android:layout_height="56dp"

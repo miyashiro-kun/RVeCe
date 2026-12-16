@@ -4,21 +4,37 @@ plugins {
 }
 
 android {
-    namespace = "com.example.rvcvoice"
+    namespace = "com.ian.RVece"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.rvcvoice"
+        applicationId = "com.ian.RVece"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
+        // Naik otomatis tiap build GitHub Actions agar APK baru bisa menimpa yang lama.
+        versionCode = 3 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
         versionName = "1.2"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
-    buildTypes {
-        release { isMinifyEnabled = false }
+    val keystorePath = System.getenv("KEYSTORE_FILE")
+    signingConfigs {
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+    lint { checkReleaseBuilds = false }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

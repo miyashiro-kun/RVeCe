@@ -57,7 +57,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/rec_limit" />
 
-                <com.example.rvcvoice.WaveformView
+                <com.ian.RVece.WaveformView
                     android:id="@+id/waveLive"
                     android:layout_width="match_parent"
                     android:layout_height="120dp"
