@@ -58,7 +58,9 @@ class SplitPage(
         fun px(v: Int) = (v * d).toInt()
         fun column() = LinearLayout(host.context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, px(12), 0, px(8))
+            setPadding(px(6), px(12), px(6), px(12))
+            clipChildren = false
+            clipToPadding = false
         }
         val a = column()
         val b = column()
@@ -77,9 +79,9 @@ class SplitPage(
         }
         val row = LinearLayout(host.context).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(px(20), 0, px(20), 0)
+            setPadding(px(14), 0, px(14), 0)
             addView(if (fill >= 0) a else scrolling(a), LinearLayout.LayoutParams(0, MATCH_PARENT, leftWeight))
-            addView(scrolling(b), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = px(16) })
+            addView(scrolling(b), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = px(4) })
         }
         host.addView(row, MATCH_PARENT, MATCH_PARENT)
     }

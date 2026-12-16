@@ -54,7 +54,7 @@
     <string name="cd_save">Simpan hasil</string>
     <string name="cd_record">Rekam</string>
     <string name="editor_empty">Konversi audio dulu untuk melihat pitch di sini</string>
-    <string name="msg_need_models">Muat ketiga model dulu di Beranda</string>
+    <string name="msg_need_models">Muat ketiga model dulu di tab Model</string>
     <string name="msg_empty_text">Tulis teks dulu</string>
     <string name="msg_tts_not_ready">Mesin TTS Android belum siap</string>
     <string name="msg_mic_denied">Izin mikrofon ditolak</string>
@@ -75,7 +75,7 @@
     <string name="nav_models">Model</string>
     <string name="library_title">Model RVC</string>
     <string name="library_sub">Ketuk model untuk memakainya.</string>
-    <string name="library_empty">Belum ada model. Pilih ketiga file di Beranda, beri nama, lalu simpan.</string>
+    <string name="library_empty">Belum ada model. Pilih ketiga file, beri nama, lalu simpan.</string>
     <string name="model_name">Nama model</string>
     <string name="model_save">Simpan model</string>
     <string name="model_delete">Hapus</string>
@@ -87,4 +87,7 @@
     <string name="msg_tts_no_indonesian">Suara Bahasa Indonesia belum terpasang. Unduh di Setelan HP, bagian Text-to-speech.</string>
     <string name="tts_accent">Logat</string>
     <string name="tts_expression">Ekspresi</string>
+    <string name="history_title">Riwayat audio</string>
+    <string name="history_empty">Belum ada audio. Hasil yang Anda buat akan muncul di sini.</string>
+    <string name="models_saved">Model tersimpan</string>
 </resources>

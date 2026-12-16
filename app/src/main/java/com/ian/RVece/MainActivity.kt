@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.text.TextUtils
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -34,6 +35,8 @@ import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.snackbar.Snackbar
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -49,6 +52,8 @@ class MainActivity : AppCompatActivity() {
     /** Berkas yang sedang dimuat: model, HuBERT, RMVPE. Hanya diubah di thread worker. */
     private val current = arrayOfNulls<File>(3)
     private var currentIndex: File? = null
+    private lateinit var history: AudioHistory
+    @Volatile private var sourceLabel = ""
     private val pickIndex = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { importModel(it, "index.bin", -1) { f -> engine.loadIndex(f) } }
     }
@@ -154,6 +159,8 @@ class MainActivity : AppCompatActivity() {
         setupEditor()
         setupPlayer()
         setupModels()
+        history = AudioHistory(this)
+        refreshHistory()
         setupExpressions()
         setupOrientation()
 
@@ -433,6 +440,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshHistory() {
+        val list = findViewById<LinearLayout>(R.id.historyList)
+        list.removeAllViews()
+        val files = history.files()
+        if (files.isEmpty()) {
+            list.addView(TextView(this).apply { setText(R.string.history_empty) })
+            return
+        }
+        val outlined = com.google.android.material.R.attr.materialButtonOutlinedStyle
+        val time = SimpleDateFormat("d MMM HH:mm", Locale("id", "ID"))
+        for (file in files) {
+            val row = LinearLayout(this)
+            val play = MaterialButton(this, null, outlined).apply {
+                isAllCaps = false
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                text = time.format(Date(file.nameWithoutExtension.toLong())) + "\n" + history.label(file)
+                setOnClickListener { playHistory(file) }
+            }
+            val remove = MaterialButton(this, null, outlined).apply {
+                setText(R.string.model_delete)
+                setOnClickListener { history.delete(file); refreshHistory() }
+            }
+            row.addView(play, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(remove, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = (8 * resources.displayMetrics.density).toInt() })
+            list.addView(row)
+        }
+    }
+
+    /** Menjadikan audio lama sebagai hasil aktif, jadi bisa diputar dan disimpan. */
+    private fun playHistory(file: File) {
+        stopPlayback()
+        worker.execute {
+            try {
+                file.copyTo(outFile, overwrite = true)
+                val pcm = AudioUtils.readWav(outFile)
+                val peaks = computePeaks(pcm.samples, 96)
+                val seconds = pcm.samples.size / pcm.sampleRate
+                runOnUiThread {
+                    miniPlayer.visibility = View.VISIBLE
+                    resultWave.setPeaks(peaks)
+                    tvResultInfo.text = "%d:%02d".format(seconds / 60, seconds % 60)
+                    startPlayback()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
+            }
+        }
+    }
+
     private fun updateIndexLabel() {
         val state = if (currentIndex != null) "aktif" else "tidak dipakai"
         findViewById<TextView>(R.id.tvIndex).text =
@@ -488,17 +547,19 @@ class MainActivity : AppCompatActivity() {
             SplitPage(page(R.id.pageTts), left = setOf(0, 1, 2)),
             SplitPage(page(R.id.pageRecord), left = setOf(0, 1, 2)),
             SplitPage(page(R.id.pageEditor), left = setOf(2, 3), leftWeight = 1.6f, fill = 2),
-            SplitPage(page(R.id.pageModels), left = setOf(0, 1), leftWeight = 0.6f)
+            SplitPage(page(R.id.pageModels), left = setOf(0, 1, 2))
         )
         pages = splitPages.map { it.host }
         // Cegah keyboard layar penuh saat mengetik di landscape.
         etText.imeOptions = etText.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         applyOrientation(resources.configuration)
+        unclip(root)
     }
 
     private fun applyOrientation(config: Configuration) {
         val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
         splitPages.forEach { it.apply(landscape) }
+        unclip(root)
         bottomNav.setCompact(landscape)
     }
 
@@ -566,7 +627,7 @@ class MainActivity : AppCompatActivity() {
     private fun requireModels(): Boolean {
         if (engine.ready) return true
         note(getString(R.string.msg_need_models))
-        goTo(R.id.nav_home)
+        goTo(R.id.nav_models)
         return false
     }
 
@@ -693,7 +754,7 @@ class MainActivity : AppCompatActivity() {
                 worker.execute {
                     try {
                         val pcm = AudioUtils.readWav(ttsFile)
-                        process(AudioUtils.resample(pcm.samples, pcm.sampleRate, 16000), style.range)
+                        process(AudioUtils.resample(pcm.samples, pcm.sampleRate, 16000), style.range, text)
                     } catch (e: Throwable) {
                         runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
                     } finally {
@@ -708,7 +769,7 @@ class MainActivity : AppCompatActivity() {
     // ----------------------------------------------------------- conversion
 
     /** Analyses 16 kHz mono audio, loads its pitch into the editor, renders and plays. */
-    private fun process(audio16k: FloatArray, range: Float = 1f) {
+    private fun process(audio16k: FloatArray, range: Float = 1f, label: String = "Rekaman / file") {
         if (!engine.ready) {
             runOnUiThread { requireModels() }
             return
@@ -723,6 +784,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val a = engine.analyze(audio16k)
                 lastAnalysis = a
+                sourceLabel = label
                 val curve = shapePitch(a.f0, range)
                 runOnUiThread { editor.setCurve(curve) }
                 render(a, curve)
@@ -755,6 +817,7 @@ class MainActivity : AppCompatActivity() {
         val sr = modelSr()
         val out = engine.synthesize(a, curve, pitchShift())
         AudioUtils.writeWav(outFile, out, sr)
+        history.add(outFile, sourceLabel)
         val dt = (System.currentTimeMillis() - t0) / 1000f
         val peaks = computePeaks(out, 96)
         val seconds = (out.size / sr.toFloat()).toInt()
@@ -763,6 +826,7 @@ class MainActivity : AppCompatActivity() {
             miniPlayer.visibility = View.VISIBLE
             resultWave.setPeaks(peaks)
             tvResultInfo.text = "%d:%02d".format(seconds / 60, seconds % 60)
+            refreshHistory()
             startPlayback()
         }
     }
