@@ -91,6 +91,9 @@ object AudioUtils {
         @Volatile private var running = false
         private val chunks = ArrayList<ShortArray>()
 
+        /** Called from the recording thread with the RMS level (0..1) of each ~64 ms block. */
+        @Volatile var onLevel: ((Float) -> Unit)? = null
+
         @SuppressLint("MissingPermission")
         fun start() {
             val rate = 16000
@@ -107,10 +110,15 @@ object AudioUtils {
             running = true
             rec.startRecording()
             thread = Thread {
-                val buf = ShortArray(4096)
+                val buf = ShortArray(1024)
                 while (running) {
                     val n = rec.read(buf, 0, buf.size)
-                    if (n > 0) synchronized(chunks) { chunks.add(buf.copyOf(n)) }
+                    if (n > 0) {
+                        synchronized(chunks) { chunks.add(buf.copyOf(n)) }
+                        var sum = 0.0
+                        for (i in 0 until n) { val v = buf[i] / 32768.0; sum += v * v }
+                        onLevel?.invoke(kotlin.math.sqrt(sum / n).toFloat())
+                    }
                 }
             }.also { it.start() }
         }

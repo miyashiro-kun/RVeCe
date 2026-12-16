@@ -28,6 +28,9 @@ class RvcEngine {
     private var rmvpe: OrtSession? = null
 
     val ready: Boolean get() = synth != null && hubert != null && rmvpe != null
+    val hasSynth: Boolean get() = synth != null
+    val hasHubert: Boolean get() = hubert != null
+    val hasRmvpe: Boolean get() = rmvpe != null
 
     private fun open(file: File): OrtSession {
         val opts = OrtSession.SessionOptions()

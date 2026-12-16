@@ -2,42 +2,79 @@ package com.example.rvcvoice
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.widget.Button
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.RadioGroup
-import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.slider.Slider
+import com.google.android.material.snackbar.Snackbar
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 class MainActivity : AppCompatActivity() {
 
     private val engine = RvcEngine()
     private val worker = Executors.newSingleThreadExecutor()
     private val recorder = AudioUtils.Recorder()
+    private val ui = Handler(Looper.getMainLooper())
     private var recording = false
+    private var recordStartMs = 0L
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var player: MediaPlayer? = null
+    private var busyCount = 0
+    private var syncingPitch = false
     @Volatile private var lastAnalysis: RvcEngine.Analysis? = null
 
-    private lateinit var tvStatus: TextView
-    private lateinit var tvLog: TextView
-    private lateinit var tvPitch: TextView
+    private lateinit var root: View
+    private lateinit var bottomNav: BottomNavigationView
+    private lateinit var pages: List<View>
+    private lateinit var progress: LinearProgressIndicator
+
+    private lateinit var tvReady: TextView
+    private lateinit var tvModelState: TextView
+    private lateinit var tvHubertState: TextView
+    private lateinit var tvRmvpeState: TextView
     private lateinit var etSr: EditText
     private lateinit var etText: EditText
-    private lateinit var seekPitch: SeekBar
-    private lateinit var btnRecord: Button
+    private lateinit var sliderTts: Slider
+    private lateinit var sliderRec: Slider
+    private lateinit var tvPitchTts: TextView
+    private lateinit var tvPitchRec: TextView
+    private lateinit var fabRecord: FloatingActionButton
+    private lateinit var ripple: View
+    private lateinit var tvTimer: TextView
+    private lateinit var tvRecState: TextView
+    private lateinit var waveLive: WaveformView
+    private lateinit var heroWave: WaveformView
     private lateinit var editor: PitchEditorView
+    private lateinit var miniPlayer: View
+    private lateinit var btnPlay: MaterialButton
+    private lateinit var resultWave: WaveformView
+    private lateinit var tvResultInfo: TextView
 
     private val outFile get() = File(getExternalFilesDir(null) ?: filesDir, "rvc_output.wav")
 
@@ -59,81 +96,265 @@ class MainActivity : AppCompatActivity() {
                 contentResolver.openOutputStream(u)?.use { o ->
                     outFile.inputStream().use { it.copyTo(o) }
                 }
-                toast("Saved")
+                note(getString(R.string.msg_saved))
             } catch (e: Throwable) {
-                toast("Save failed: ${e.message}")
+                note(getString(R.string.msg_save_failed, e.message ?: ""))
             }
         }
     }
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) toggleRecording() else toast("Microphone permission denied")
+        if (ok) startRecording() else note(getString(R.string.msg_mic_denied))
+    }
+
+    private val timerTick = object : Runnable {
+        override fun run() {
+            if (!recording) return
+            val elapsed = SystemClock.elapsedRealtime() - recordStartMs
+            val s = (elapsed / 1000).toInt()
+            tvTimer.text = "%02d:%02d".format(s / 60, s % 60)
+            if (elapsed >= MAX_RECORD_MS) stopRecording() else ui.postDelayed(this, 200)
+        }
+    }
+
+    private val playTick = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            try {
+                val d = p.duration
+                if (d > 0) resultWave.progress = p.currentPosition / d.toFloat()
+            } catch (_: IllegalStateException) { return }
+            ui.postDelayed(this, 50)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-
-        tvStatus = findViewById(R.id.tvStatus)
-        tvLog = findViewById(R.id.tvLog)
-        tvPitch = findViewById(R.id.tvPitch)
-        etSr = findViewById(R.id.etSr)
-        etText = findViewById(R.id.etText)
-        seekPitch = findViewById(R.id.seekPitch)
-        btnRecord = findViewById(R.id.btnRecord)
-        editor = findViewById(R.id.pitchEditor)
-
-        findViewById<Button>(R.id.btnModel).setOnClickListener { pickModel.launch(arrayOf("*/*")) }
-        findViewById<Button>(R.id.btnHubert).setOnClickListener { pickHubert.launch(arrayOf("*/*")) }
-        findViewById<Button>(R.id.btnRmvpe).setOnClickListener { pickRmvpe.launch(arrayOf("*/*")) }
-        findViewById<Button>(R.id.btnPick).setOnClickListener {
-            pickWav.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*"))
-        }
-        findViewById<Button>(R.id.btnPlay).setOnClickListener { playResult() }
-        findViewById<Button>(R.id.btnSave).setOnClickListener {
-            if (outFile.exists()) saveResult.launch("rvc_voice.wav") else toast("Nothing to save yet")
-        }
-        findViewById<Button>(R.id.btnSpeak).setOnClickListener { speak() }
-        btnRecord.setOnClickListener {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                == PackageManager.PERMISSION_GRANTED
-            ) toggleRecording() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
-        }
-
-        // Pitch editor controls
-        findViewById<RadioGroup>(R.id.rgMode).setOnCheckedChangeListener { _, id ->
-            editor.mode = when (id) {
-                R.id.rbDraw -> PitchEditorView.Mode.DRAW
-                R.id.rbErase -> PitchEditorView.Mode.ERASE
-                R.id.rbSelect -> PitchEditorView.Mode.SELECT
-                else -> PitchEditorView.Mode.SCROLL
-            }
-        }
-        findViewById<Button>(R.id.btnSmooth).setOnClickListener { editor.applySmooth() }
-        findViewById<Button>(R.id.btnSnap).setOnClickListener { editor.applySnap() }
-        findViewById<Button>(R.id.btnFlat).setOnClickListener { editor.applyFlatten() }
-        findViewById<Button>(R.id.btnUp).setOnClickListener { editor.applyShift(1) }
-        findViewById<Button>(R.id.btnDown).setOnClickListener { editor.applyShift(-1) }
-        findViewById<Button>(R.id.btnUndo).setOnClickListener { editor.undo() }
-        findViewById<Button>(R.id.btnReset).setOnClickListener { editor.reset() }
-        findViewById<Button>(R.id.btnRender).setOnClickListener { renderEdited() }
-
-        seekPitch.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) {
-                tvPitch.text = "Pitch shift: ${p - 24} semitones"
-            }
-            override fun onStartTrackingTouch(s: SeekBar?) {}
-            override fun onStopTrackingTouch(s: SeekBar?) {}
-        })
+        bindViews()
+        setupNavigation()
+        setupHome()
+        setupTts()
+        setupRecord()
+        setupEditor()
+        setupPlayer()
 
         tts = TextToSpeech(this) { status -> ttsReady = status == TextToSpeech.SUCCESS }
+        updatePitchLabels()
         refreshStatus()
     }
 
-    private fun pitchShift() = seekPitch.progress - 24
+    // ---------------------------------------------------------------- setup
+
+    private fun bindViews() {
+        root = findViewById(R.id.root)
+        bottomNav = findViewById(R.id.bottomNav)
+        pages = listOf(
+            findViewById(R.id.pageHome), findViewById(R.id.pageTts),
+            findViewById(R.id.pageRecord), findViewById(R.id.pageEditor)
+        )
+        progress = findViewById(R.id.progress)
+        tvReady = findViewById(R.id.tvReady)
+        tvModelState = findViewById(R.id.tvModelState)
+        tvHubertState = findViewById(R.id.tvHubertState)
+        tvRmvpeState = findViewById(R.id.tvRmvpeState)
+        etSr = findViewById(R.id.etSr)
+        etText = findViewById(R.id.etText)
+        sliderTts = findViewById(R.id.sliderPitchTts)
+        sliderRec = findViewById(R.id.sliderPitchRec)
+        tvPitchTts = findViewById(R.id.tvPitchTts)
+        tvPitchRec = findViewById(R.id.tvPitchRec)
+        fabRecord = findViewById(R.id.fabRecord)
+        ripple = findViewById(R.id.ripple)
+        tvTimer = findViewById(R.id.tvTimer)
+        tvRecState = findViewById(R.id.tvRecState)
+        waveLive = findViewById(R.id.waveLive)
+        heroWave = findViewById(R.id.heroWave)
+        editor = findViewById(R.id.pitchEditor)
+        miniPlayer = findViewById(R.id.miniPlayer)
+        btnPlay = findViewById(R.id.btnPlay)
+        resultWave = findViewById(R.id.resultWave)
+        tvResultInfo = findViewById(R.id.tvResultInfo)
+    }
+
+    private fun setupNavigation() {
+        bottomNav.setOnItemSelectedListener { item ->
+            showPage(
+                when (item.itemId) {
+                    R.id.nav_home -> 0
+                    R.id.nav_tts -> 1
+                    R.id.nav_record -> 2
+                    else -> 3
+                }
+            )
+            true
+        }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (bottomNav.selectedItemId != R.id.nav_home) goTo(R.id.nav_home) else finish()
+            }
+        })
+    }
+
+    private fun setupHome() {
+        heroWave.idleAnimation = true
+        findViewById<View>(R.id.btnModel).setOnClickListener { pickModel.launch(arrayOf("*/*")) }
+        findViewById<View>(R.id.btnHubert).setOnClickListener { pickHubert.launch(arrayOf("*/*")) }
+        findViewById<View>(R.id.btnRmvpe).setOnClickListener { pickRmvpe.launch(arrayOf("*/*")) }
+        findViewById<View>(R.id.tileTts).setOnClickListener { goTo(R.id.nav_tts) }
+        findViewById<View>(R.id.tileRecord).setOnClickListener { goTo(R.id.nav_record) }
+    }
+
+    private fun setupTts() {
+        for (id in listOf(R.id.chipS1, R.id.chipS2, R.id.chipS3)) {
+            findViewById<Chip>(id).setOnClickListener {
+                etText.setText((it as Chip).text)
+                etText.setSelection(etText.text.length)
+            }
+        }
+        bindPitch(sliderTts, sliderRec)
+        bindPitch(sliderRec, sliderTts)
+        findViewById<View>(R.id.btnSpeak).setOnClickListener { speak() }
+    }
+
+    private fun setupRecord() {
+        fabRecord.setOnClickListener {
+            if (recording) stopRecording()
+            else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED
+            ) startRecording()
+            else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+        findViewById<View>(R.id.btnPick).setOnClickListener {
+            pickWav.launch(arrayOf("audio/wav", "audio/x-wav", "audio/*"))
+        }
+        recorder.onLevel = { rms ->
+            val level = sqrt(rms * 8f).coerceIn(0f, 1f)
+            runOnUiThread {
+                if (recording) {
+                    waveLive.pushLevel(level)
+                    ripple.animate().scaleX(1f + level * 0.7f).scaleY(1f + level * 0.7f)
+                        .setDuration(70).start()
+                }
+            }
+        }
+    }
+
+    private fun setupEditor() {
+        findViewById<ChipGroup>(R.id.chipGroupMode).setOnCheckedStateChangeListener { _, ids ->
+            editor.mode = when (ids.firstOrNull()) {
+                R.id.chipDraw -> PitchEditorView.Mode.DRAW
+                R.id.chipErase -> PitchEditorView.Mode.ERASE
+                R.id.chipSelect -> PitchEditorView.Mode.SELECT
+                else -> PitchEditorView.Mode.SCROLL
+            }
+        }
+        findViewById<View>(R.id.btnSmooth).setOnClickListener { editor.applySmooth() }
+        findViewById<View>(R.id.btnSnap).setOnClickListener { editor.applySnap() }
+        findViewById<View>(R.id.btnFlat).setOnClickListener { editor.applyFlatten() }
+        findViewById<View>(R.id.btnUp).setOnClickListener { editor.applyShift(1) }
+        findViewById<View>(R.id.btnDown).setOnClickListener { editor.applyShift(-1) }
+        findViewById<View>(R.id.btnUndo).setOnClickListener { editor.undo() }
+        findViewById<View>(R.id.btnReset).setOnClickListener { editor.reset() }
+        findViewById<View>(R.id.btnRender).setOnClickListener { renderEdited() }
+    }
+
+    private fun setupPlayer() {
+        btnPlay.setOnClickListener { if (player != null) stopPlayback() else startPlayback() }
+        findViewById<View>(R.id.btnSave).setOnClickListener {
+            if (outFile.exists()) saveResult.launch("rvc_voice.wav") else note(getString(R.string.msg_nothing))
+        }
+    }
+
+    // ---------------------------------------------------------- navigation
+
+    private fun goTo(itemId: Int) { bottomNav.selectedItemId = itemId }
+
+    private fun showPage(index: Int) {
+        currentFocus?.let {
+            getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken, 0)
+        }
+        pages.forEachIndexed { i, v ->
+            if (i == index) {
+                if (v.visibility != View.VISIBLE) {
+                    v.alpha = 0f
+                    v.visibility = View.VISIBLE
+                    v.animate().alpha(1f).setDuration(180).start()
+                }
+            } else {
+                v.animate().cancel()
+                v.alpha = 1f
+                v.visibility = View.GONE
+            }
+        }
+    }
+
+    // --------------------------------------------------------------- state
+
+    private fun refreshStatus() {
+        fun set(tv: TextView, loaded: Boolean) {
+            tv.text = getString(if (loaded) R.string.state_loaded else R.string.state_not_loaded)
+            tv.setTextColor(
+                ContextCompat.getColor(this, if (loaded) R.color.on_success_container else R.color.on_surface_variant)
+            )
+        }
+        set(tvModelState, engine.hasSynth)
+        set(tvHubertState, engine.hasHubert)
+        set(tvRmvpeState, engine.hasRmvpe)
+        val ok = engine.ready
+        tvReady.text = getString(if (ok) R.string.ready_yes else R.string.ready_no)
+        tvReady.setTextColor(
+            ContextCompat.getColor(this, if (ok) R.color.on_success_container else R.color.on_secondary_container)
+        )
+        tvReady.backgroundTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, if (ok) R.color.success_container else R.color.secondary_container)
+        )
+    }
+
+    private fun busy(on: Boolean) = runOnUiThread {
+        busyCount = max(0, busyCount + if (on) 1 else -1)
+        progress.visibility = if (busyCount > 0) View.VISIBLE else View.GONE
+    }
+
+    private fun note(s: String) {
+        val bar = Snackbar.make(root, s, Snackbar.LENGTH_LONG)
+        bar.setAnchorView(if (miniPlayer.visibility == View.VISIBLE) miniPlayer else bottomNav)
+        bar.show()
+    }
+
+    private fun requireModels(): Boolean {
+        if (engine.ready) return true
+        note(getString(R.string.msg_need_models))
+        goTo(R.id.nav_home)
+        return false
+    }
+
+    // --------------------------------------------------------------- pitch
+
+    private fun bindPitch(self: Slider, other: Slider) {
+        self.addOnChangeListener { _, v, _ ->
+            if (syncingPitch) return@addOnChangeListener
+            syncingPitch = true
+            if (other.value != v) other.value = v
+            syncingPitch = false
+            updatePitchLabels()
+        }
+    }
+
+    private fun updatePitchLabels() {
+        val v = sliderTts.value.toInt()
+        val s = getString(R.string.pitch_value, if (v > 0) "+$v" else "$v")
+        tvPitchTts.text = s
+        tvPitchRec.text = s
+    }
+
+    private fun pitchShift() = sliderTts.value.toInt()
     private fun modelSr() = etSr.text.toString().toIntOrNull() ?: 48000
 
+    // -------------------------------------------------------------- models
+
     private fun importModel(uri: Uri, name: String, loader: (File) -> Unit) {
-        log("Loading $name ...")
+        note(getString(R.string.msg_loading, name))
+        busy(true)
         worker.execute {
             try {
                 val dest = File(filesDir, name)
@@ -141,28 +362,45 @@ class MainActivity : AppCompatActivity() {
                     dest.outputStream().use { o -> i.copyTo(o) }
                 }
                 loader(dest)
-                runOnUiThread { refreshStatus(); log("Loaded $name") }
+                runOnUiThread { refreshStatus(); note(getString(R.string.msg_loaded, name)) }
             } catch (e: Throwable) {
-                runOnUiThread { log("Failed to load $name: ${e.message}") }
+                runOnUiThread { note(getString(R.string.msg_load_failed, name, e.message ?: "")) }
+            } finally {
+                busy(false)
             }
         }
     }
 
-    private fun refreshStatus() { tvStatus.text = engine.describe() }
+    // ----------------------------------------------------------- recording
 
-    private fun toggleRecording() {
-        if (!recording) {
-            recorder.start()
-            recording = true
-            btnRecord.text = "Stop recording and convert"
-        } else {
-            recording = false
-            btnRecord.text = "Start recording"
-            process(recorder.stop())
-        }
+    private fun startRecording() {
+        if (!requireModels()) return
+        stopPlayback()
+        waveLive.clear()
+        recorder.start()
+        recording = true
+        recordStartMs = SystemClock.elapsedRealtime()
+        fabRecord.setImageResource(R.drawable.ic_stop)
+        tvRecState.text = getString(R.string.rec_active)
+        tvTimer.text = "00:00"
+        ui.post(timerTick)
+    }
+
+    private fun stopRecording() {
+        if (!recording) return
+        recording = false
+        ui.removeCallbacks(timerTick)
+        fabRecord.setImageResource(R.drawable.ic_mic)
+        tvRecState.text = getString(R.string.rec_idle)
+        ripple.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+        val audio = recorder.stop()
+        waveLive.clear()
+        process(audio)
     }
 
     private fun convertWavUri(uri: Uri) {
+        if (!requireModels()) return
+        busy(true)
         worker.execute {
             try {
                 val tmp = File(cacheDir, "input.wav")
@@ -170,29 +408,39 @@ class MainActivity : AppCompatActivity() {
                 val pcm = AudioUtils.readWav(tmp)
                 process(AudioUtils.resample(pcm.samples, pcm.sampleRate, 16000))
             } catch (e: Throwable) {
-                runOnUiThread { log("Error: ${e.message}") }
+                runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
+            } finally {
+                busy(false)
             }
         }
     }
 
+    // ------------------------------------------------------- text to speech
+
     private fun speak() {
         val text = etText.text.toString().trim()
-        if (text.isEmpty()) return toast("Type some text first")
-        if (!ttsReady) return toast("Android TTS engine not ready")
-        if (!engine.ready) return toast("Load all three models first")
-        log("Generating base speech ...")
+        if (text.isEmpty()) return note(getString(R.string.msg_empty_text))
+        if (!ttsReady) return note(getString(R.string.msg_tts_not_ready))
+        if (!requireModels()) return
+        note(getString(R.string.msg_tts_gen))
+        busy(true)
         val ttsFile = File(cacheDir, "tts.wav")
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
             @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) { runOnUiThread { log("TTS failed") } }
+            override fun onError(id: String?) {
+                runOnUiThread { note(getString(R.string.msg_tts_failed)) }
+                busy(false)
+            }
             override fun onDone(id: String?) {
                 worker.execute {
                     try {
                         val pcm = AudioUtils.readWav(ttsFile)
                         process(AudioUtils.resample(pcm.samples, pcm.sampleRate, 16000))
                     } catch (e: Throwable) {
-                        runOnUiThread { log("Error: ${e.message}") }
+                        runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
+                    } finally {
+                        busy(false)
                     }
                 }
             }
@@ -200,17 +448,20 @@ class MainActivity : AppCompatActivity() {
         tts?.synthesizeToFile(text, Bundle(), ttsFile, "rvc_tts")
     }
 
+    // ----------------------------------------------------------- conversion
+
     /** Analyses 16 kHz mono audio, loads its pitch into the editor, renders and plays. */
     private fun process(audio16k: FloatArray) {
         if (!engine.ready) {
-            runOnUiThread { toast("Load all three models first") }
+            runOnUiThread { requireModels() }
             return
         }
         if (audio16k.size < 16000 / 4) {
-            runOnUiThread { toast("Audio too short") }
+            runOnUiThread { note(getString(R.string.msg_too_short)) }
             return
         }
-        runOnUiThread { log("Analysing ${audio16k.size / 16000f}s of audio ...") }
+        runOnUiThread { note(getString(R.string.msg_analysing, audio16k.size / 16000f)) }
+        busy(true)
         worker.execute {
             try {
                 val a = engine.analyze(audio16k)
@@ -218,50 +469,108 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { editor.setCurve(a.f0) }
                 render(a, a.f0)
             } catch (e: Throwable) {
-                runOnUiThread { log("Conversion error: ${e.message}") }
+                runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
+            } finally {
+                busy(false)
             }
         }
     }
 
     private fun renderEdited() {
-        val a = lastAnalysis ?: return toast("Convert some audio first")
+        val a = lastAnalysis ?: return note(getString(R.string.msg_convert_first))
         val curve = editor.getCurve()
-        log("Rendering edited pitch ...")
+        note(getString(R.string.msg_render_edit))
+        busy(true)
         worker.execute {
             try {
                 render(a, curve)
             } catch (e: Throwable) {
-                runOnUiThread { log("Render error: ${e.message}") }
+                runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
+            } finally {
+                busy(false)
             }
         }
     }
 
     private fun render(a: RvcEngine.Analysis, curve: FloatArray) {
         val t0 = System.currentTimeMillis()
+        val sr = modelSr()
         val out = engine.synthesize(a, curve, pitchShift())
-        AudioUtils.writeWav(outFile, out, modelSr())
+        AudioUtils.writeWav(outFile, out, sr)
         val dt = (System.currentTimeMillis() - t0) / 1000f
-        runOnUiThread { log("Rendered in ${dt}s.\n${outFile.absolutePath}"); playResult() }
-    }
-
-    private fun playResult() {
-        if (!outFile.exists()) return toast("Nothing to play yet")
-        player?.release()
-        player = MediaPlayer().apply {
-            setDataSource(outFile.absolutePath)
-            prepare()
-            start()
+        val peaks = computePeaks(out, 96)
+        val seconds = (out.size / sr.toFloat()).toInt()
+        runOnUiThread {
+            note(getString(R.string.msg_rendered, dt))
+            miniPlayer.visibility = View.VISIBLE
+            resultWave.setPeaks(peaks)
+            tvResultInfo.text = "%d:%02d".format(seconds / 60, seconds % 60)
+            startPlayback()
         }
     }
 
-    private fun log(s: String) { tvLog.text = s }
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun computePeaks(x: FloatArray, count: Int): FloatArray {
+        val out = FloatArray(count)
+        if (x.isEmpty()) return out
+        val step = x.size.toFloat() / count
+        var top = 1e-6f
+        for (i in 0 until count) {
+            val from = (i * step).toInt()
+            val to = min(x.size, max(from + 1, ((i + 1) * step).toInt()))
+            var m = 0f
+            for (j in from until to) m = max(m, abs(x[j]))
+            out[i] = m
+            top = max(top, m)
+        }
+        for (i in 0 until count) out[i] = sqrt(out[i] / top)
+        return out
+    }
+
+    // ------------------------------------------------------------- playback
+
+    private fun startPlayback() {
+        if (!outFile.exists()) return note(getString(R.string.msg_nothing))
+        stopPlayback()
+        try {
+            player = MediaPlayer().apply {
+                setDataSource(outFile.absolutePath)
+                setOnCompletionListener { stopPlayback() }
+                prepare()
+                start()
+            }
+            btnPlay.setIconResource(R.drawable.ic_stop)
+            ui.post(playTick)
+        } catch (e: Throwable) {
+            player?.release()
+            player = null
+            note(getString(R.string.msg_error, e.message ?: ""))
+        }
+    }
+
+    private fun stopPlayback() {
+        ui.removeCallbacks(playTick)
+        player?.release()
+        player = null
+        btnPlay.setIconResource(R.drawable.ic_play)
+        resultWave.progress = 0f
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (recording) stopRecording()
+        stopPlayback()
+    }
 
     override fun onDestroy() {
         super.onDestroy()
+        ui.removeCallbacksAndMessages(null)
         tts?.shutdown()
         player?.release()
         engine.close()
         worker.shutdown()
+    }
+
+    companion object {
+        private const val MAX_RECORD_MS = 30_000L
     }
 }

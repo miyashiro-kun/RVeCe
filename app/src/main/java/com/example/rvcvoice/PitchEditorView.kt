@@ -41,22 +41,22 @@ class PitchEditorView @JvmOverloads constructor(
     private val minMidi = 36f          // C2
     private val maxMidi = 84f          // C6
 
-    private val gridPaint = Paint().apply { color = Color.parseColor("#1F2933"); strokeWidth = dp }
-    private val cPaint = Paint().apply { color = Color.parseColor("#3A4856"); strokeWidth = dp * 1.5f }
+    private val gridPaint = Paint().apply { color = Color.parseColor("#ECE8F5"); strokeWidth = dp }
+    private val cPaint = Paint().apply { color = Color.parseColor("#D3CCE6"); strokeWidth = dp * 1.5f }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#7F8FA0"); textSize = 10f * dp
+        color = Color.parseColor("#8A86A0"); textSize = 10f * dp
     }
     private val origPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#55606B"); strokeWidth = 2f * dp; style = Paint.Style.STROKE
+        color = Color.parseColor("#B9B4CC"); strokeWidth = 2f * dp; style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#39C5BB"); strokeWidth = 3f * dp; style = Paint.Style.STROKE
+        color = Color.parseColor("#D13F7B"); strokeWidth = 3f * dp; style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
-    private val selPaint = Paint().apply { color = Color.parseColor("#447B5CFF") }
+    private val selPaint = Paint().apply { color = Color.parseColor("#336D5BD0") }
     private val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#7F8FA0"); textSize = 14f * dp
+        color = Color.parseColor("#8A86A0"); textSize = 14f * dp
     }
     private val visible = Rect()
 
@@ -165,7 +165,7 @@ class PitchEditorView @JvmOverloads constructor(
             }
         }
         if (f0.isEmpty()) {
-            canvas.drawText("Convert some audio to see its pitch here", labelX + 40f * dp, height / 2f, emptyPaint)
+            canvas.drawText(context.getString(R.string.editor_empty), labelX + 40f * dp, height / 2f, emptyPaint)
             return
         }
         if (selStart >= 0) {
