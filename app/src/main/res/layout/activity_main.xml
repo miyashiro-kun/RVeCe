@@ -20,6 +20,7 @@
             <include layout="@layout/page_tts" />
             <include layout="@layout/page_record" />
             <include layout="@layout/page_editor" />
+            <include layout="@layout/page_models" />
 
             <com.google.android.material.progressindicator.LinearProgressIndicator
                 android:id="@+id/progress"

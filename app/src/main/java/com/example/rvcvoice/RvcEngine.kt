@@ -38,9 +38,9 @@ class RvcEngine {
         return env.createSession(file.absolutePath, opts)
     }
 
-    fun loadSynth(f: File) { synth?.close(); synth = open(f) }
-    fun loadHubert(f: File) { hubert?.close(); hubert = open(f) }
-    fun loadRmvpe(f: File) { rmvpe?.close(); rmvpe = open(f) }
+    fun loadSynth(f: File) { val s = open(f); synth?.close(); synth = s }
+    fun loadHubert(f: File) { val s = open(f); hubert?.close(); hubert = s }
+    fun loadRmvpe(f: File) { val s = open(f); rmvpe?.close(); rmvpe = s }
 
     fun describe(): String {
         fun d(n: String, s: OrtSession?) =

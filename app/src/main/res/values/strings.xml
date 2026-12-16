@@ -72,4 +72,16 @@
     <string name="msg_error">Error: %1$s</string>
     <string name="msg_render_edit">Merender pitch hasil edit …</string>
     <string name="msg_rendered">Selesai dalam %1$.1f detik</string>
+    <string name="nav_models">Model</string>
+    <string name="models_title">Model RVC</string>
+    <string name="models_sub">Ketuk model untuk memakainya.</string>
+    <string name="models_empty">Belum ada model. Pilih ketiga file di Beranda, beri nama, lalu simpan.</string>
+    <string name="model_name">Nama model</string>
+    <string name="model_save">Simpan model</string>
+    <string name="model_delete">Hapus</string>
+    <string name="model_delete_ask">Hapus model “%s”?</string>
+    <string name="model_cancel">Batal</string>
+    <string name="model_need_name">Isi nama model dulu</string>
+    <string name="model_saved">Model “%s” tersimpan</string>
+    <string name="model_active">Model “%s” dipakai</string>
 </resources>

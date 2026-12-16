@@ -4,4 +4,5 @@
     <item android:id="@+id/nav_tts" android:icon="@drawable/ic_text" android:title="@string/nav_tts" />
     <item android:id="@+id/nav_record" android:icon="@drawable/ic_mic" android:title="@string/nav_record" />
     <item android:id="@+id/nav_editor" android:icon="@drawable/ic_tune" android:title="@string/nav_editor" />
+    <item android:id="@+id/nav_models" android:icon="@drawable/ic_memory" android:title="@string/nav_models" />
 </menu>

@@ -1,0 +1,59 @@
+package com.example.rvcvoice
+
+import android.content.Context
+import java.io.File
+import java.security.MessageDigest
+
+/**
+ * Model tersimpan. Berkas diberi nama sesuai isinya (MD5), jadi HuBERT/RMVPE yang sama
+ * dipakai bersama dan tidak disalin ulang untuk setiap model.
+ */
+class ModelStore(context: Context) {
+    class Profile(val files: List<File>, val sampleRate: String)
+
+    private val dir = File(context.filesDir, "library").apply { mkdirs() }
+    private val prefs = context.getSharedPreferences("models", Context.MODE_PRIVATE)
+    private val state = context.getSharedPreferences("models_state", Context.MODE_PRIVATE)
+
+    var lastUsed: String?
+        get() = state.getString("last", null)
+        set(v) = state.edit().putString("last", v).apply()
+
+    fun names(): List<String> = prefs.all.keys.sortedBy { it.lowercase() }
+
+    fun get(name: String): Profile? {
+        val p = prefs.getString(name, null)?.split("|") ?: return null
+        return Profile(p.take(3).map { File(dir, it) }, p[3])
+    }
+
+    /** Memindahkan berkas ke pustaka (jika belum di sana), lalu mencatat model. */
+    fun save(name: String, files: List<File>, sampleRate: String): List<File> {
+        val stored = files.map { keep(it) }
+        prefs.edit().putString(name, stored.joinToString("|") { it.name } + "|" + sampleRate).apply()
+        lastUsed = name
+        return stored
+    }
+
+    fun delete(name: String, inUse: List<File?>) {
+        prefs.edit().remove(name).apply()
+        if (lastUsed == name) lastUsed = null
+        val used = names().flatMap { get(it)!!.files } + inUse.filterNotNull()
+        dir.listFiles()?.filter { it !in used }?.forEach { it.delete() }
+    }
+
+    private fun keep(file: File): File {
+        if (file.parentFile == dir) return file
+        val md = MessageDigest.getInstance("MD5")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        val dest = File(dir, md.digest().joinToString("") { "%02x".format(it) } + ".onnx")
+        if (dest.exists()) file.delete() else check(file.renameTo(dest)) { "Gagal memindahkan ${file.name}" }
+        return dest
+    }
+}

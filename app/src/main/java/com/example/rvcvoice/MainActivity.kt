@@ -16,6 +16,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -26,6 +27,7 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.slider.Slider
@@ -40,6 +42,9 @@ import kotlin.math.sqrt
 class MainActivity : AppCompatActivity() {
 
     private val engine = RvcEngine()
+    private lateinit var store: ModelStore
+    /** Berkas yang sedang dimuat: model, HuBERT, RMVPE. Hanya diubah di thread worker. */
+    private val current = arrayOfNulls<File>(3)
     private val worker = Executors.newSingleThreadExecutor()
     private val recorder = AudioUtils.Recorder()
     private val ui = Handler(Looper.getMainLooper())
@@ -83,13 +88,13 @@ class MainActivity : AppCompatActivity() {
     private val outFile get() = File(getExternalFilesDir(null) ?: filesDir, "rvc_output.wav")
 
     private val pickModel = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { importModel(it, "model.onnx") { f -> engine.loadSynth(f) } }
+        uri?.let { importModel(it, "model.onnx", 0) { f -> engine.loadSynth(f) } }
     }
     private val pickHubert = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { importModel(it, "hubert.onnx") { f -> engine.loadHubert(f) } }
+        uri?.let { importModel(it, "hubert.onnx", 1) { f -> engine.loadHubert(f) } }
     }
     private val pickRmvpe = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { importModel(it, "rmvpe.onnx") { f -> engine.loadRmvpe(f) } }
+        uri?.let { importModel(it, "rmvpe.onnx", 2) { f -> engine.loadRmvpe(f) } }
     }
     private val pickWav = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { convertWavUri(it) }
@@ -141,6 +146,7 @@ class MainActivity : AppCompatActivity() {
         setupRecord()
         setupEditor()
         setupPlayer()
+        setupModels()
         setupOrientation()
 
         tts = TextToSpeech(this) { status -> ttsReady = status == TextToSpeech.SUCCESS }
@@ -155,7 +161,8 @@ class MainActivity : AppCompatActivity() {
         bottomNav = findViewById(R.id.bottomNav)
         pages = listOf(
             findViewById(R.id.pageHome), findViewById(R.id.pageTts),
-            findViewById(R.id.pageRecord), findViewById(R.id.pageEditor)
+            findViewById(R.id.pageRecord), findViewById(R.id.pageEditor),
+            findViewById(R.id.pageModels)
         )
         progress = findViewById(R.id.progress)
         tvReady = findViewById(R.id.tvReady)
@@ -188,6 +195,7 @@ class MainActivity : AppCompatActivity() {
                     R.id.nav_home -> 0
                     R.id.nav_tts -> 1
                     R.id.nav_record -> 2
+                    R.id.nav_models -> 4
                     else -> 3
                 }
             )
@@ -270,6 +278,105 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ------------------------------------------------------------- models
+
+    private fun setupModels() {
+        store = ModelStore(this)
+        findViewById<View>(R.id.btnSaveModel).setOnClickListener { saveModel() }
+        refreshModels()
+        store.lastUsed?.let { useModel(it) }
+    }
+
+    private fun saveModel() {
+        val name = findViewById<EditText>(R.id.etModelName).text.toString().trim()
+        if (name.isEmpty()) return note(getString(R.string.model_need_name))
+        val sr = modelSr().toString()
+        busy(true)
+        worker.execute {
+            try {
+                val files = current.filterNotNull()
+                if (files.size < 3) {
+                    runOnUiThread { note(getString(R.string.msg_need_models)) }
+                } else {
+                    store.save(name, files, sr).forEachIndexed { i, f -> current[i] = f }
+                    runOnUiThread { refreshModels(); note(getString(R.string.model_saved, name)) }
+                }
+            } catch (e: Throwable) {
+                runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
+            } finally {
+                busy(false)
+            }
+        }
+    }
+
+    private fun useModel(name: String) {
+        busy(true)
+        worker.execute {
+            try {
+                val profile = store.get(name) ?: return@execute
+                val loaders = listOf(engine::loadSynth, engine::loadHubert, engine::loadRmvpe)
+                profile.files.forEachIndexed { i, f ->
+                    if (current[i] != f) {
+                        loaders[i](f)
+                        current[i] = f
+                    }
+                }
+                store.lastUsed = name
+                runOnUiThread {
+                    etSr.setText(profile.sampleRate)
+                    refreshStatus()
+                    refreshModels()
+                    note(getString(R.string.model_active, name))
+                }
+            } catch (e: Throwable) {
+                runOnUiThread { refreshStatus(); note(getString(R.string.msg_load_failed, name, e.message ?: "")) }
+            } finally {
+                busy(false)
+            }
+        }
+    }
+
+    private fun refreshModels() {
+        val list = findViewById<LinearLayout>(R.id.modelList)
+        list.removeAllViews()
+        val names = store.names()
+        if (names.isEmpty()) {
+            list.addView(TextView(this).apply { setText(R.string.models_empty) })
+            return
+        }
+        val outlined = com.google.android.material.R.attr.materialButtonOutlinedStyle
+        for (name in names) {
+            val row = LinearLayout(this)
+            val use = MaterialButton(this, null, outlined).apply {
+                isAllCaps = false
+                text = if (name == store.lastUsed) "✓ $name" else name
+                setOnClickListener { useModel(name) }
+            }
+            val remove = MaterialButton(this, null, outlined).apply {
+                setText(R.string.model_delete)
+                setOnClickListener { confirmDelete(name) }
+            }
+            row.addView(use, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(remove, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = (8 * resources.displayMetrics.density).toInt() })
+            list.addView(row)
+        }
+    }
+
+    private fun confirmDelete(name: String) {
+        MaterialAlertDialogBuilder(this)
+            .setMessage(getString(R.string.model_delete_ask, name))
+            .setNegativeButton(R.string.model_cancel, null)
+            .setPositiveButton(R.string.model_delete) { _, _ ->
+                worker.execute {
+                    store.delete(name, current.toList())
+                    runOnUiThread { refreshModels() }
+                }
+            }
+            .show()
+    }
+
     private fun setupOrientation() {
         fun page(id: Int) = findViewById<ScrollView>(id)
         // Urutan harus sama dengan menu: Beranda, TTS, Rekam, Editor.
@@ -277,7 +384,8 @@ class MainActivity : AppCompatActivity() {
             SplitPage(page(R.id.pageHome), left = setOf(0, 1, 2)),
             SplitPage(page(R.id.pageTts), left = setOf(0, 1, 2)),
             SplitPage(page(R.id.pageRecord), left = setOf(0, 1, 2)),
-            SplitPage(page(R.id.pageEditor), left = setOf(2, 3), leftWeight = 1.6f, fill = 2)
+            SplitPage(page(R.id.pageEditor), left = setOf(2, 3), leftWeight = 1.6f, fill = 2),
+            SplitPage(page(R.id.pageModels), left = setOf(0, 1), leftWeight = 0.6f)
         )
         pages = splitPages.map { it.host }
         // Cegah keyboard layar penuh saat mengetik di landscape.
@@ -383,16 +491,24 @@ class MainActivity : AppCompatActivity() {
 
     // -------------------------------------------------------------- models
 
-    private fun importModel(uri: Uri, name: String, loader: (File) -> Unit) {
+    private fun importModel(uri: Uri, name: String, slot: Int, loader: (File) -> Unit) {
         note(getString(R.string.msg_loading, name))
         busy(true)
         worker.execute {
             try {
+                // Muat dari berkas sementara dulu agar file rusak tidak menimpa yang lama.
+                val temp = File(filesDir, "$name.tmp")
                 val dest = File(filesDir, name)
-                contentResolver.openInputStream(uri)!!.use { i ->
-                    dest.outputStream().use { o -> i.copyTo(o) }
+                try {
+                    contentResolver.openInputStream(uri)!!.use { i ->
+                        temp.outputStream().use { o -> i.copyTo(o) }
+                    }
+                    loader(temp)
+                    check(temp.renameTo(dest)) { "Gagal menyimpan $name" }
+                    current[slot] = dest
+                } finally {
+                    temp.delete()
                 }
-                loader(dest)
                 runOnUiThread { refreshStatus(); note(getString(R.string.msg_loaded, name)) }
             } catch (e: Throwable) {
                 runOnUiThread { note(getString(R.string.msg_load_failed, name, e.message ?: "")) }
