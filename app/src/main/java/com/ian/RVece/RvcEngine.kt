@@ -33,9 +33,16 @@ class RvcEngine {
     val hasRmvpe: Boolean get() = rmvpe != null
 
     private fun open(file: File): OrtSession {
-        val opts = OrtSession.SessionOptions()
-        opts.setIntraOpNumThreads(4)
-        return env.createSession(file.absolutePath, opts)
+        return OrtSession.SessionOptions().use { opts ->
+            // Sisakan inti CPU untuk layar dan keyboard.
+            opts.setIntraOpNumThreads((Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4))
+            // Thread tidak berputar menunggu kerja berikutnya.
+            opts.addConfigEntry("session.intra_op.allow_spinning", "0")
+            // Jangan menahan memori puncak setelah proses selesai.
+            opts.setCPUArenaAllocator(false)
+            opts.setMemoryPatternOptimization(false)
+            env.createSession(file.absolutePath, opts)
+        }
     }
 
     fun loadSynth(f: File) { val s = open(f); synth?.close(); synth = s }

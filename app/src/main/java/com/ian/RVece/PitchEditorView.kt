@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
@@ -59,6 +60,19 @@ class PitchEditorView @JvmOverloads constructor(
         color = Color.parseColor("#8A86A0"); textSize = 14f * dp
     }
     private val visible = Rect()
+
+    // Hanya bagian yang terlihat yang digambar, jadi gambar ulang saat digulir.
+    private val onScroll = ViewTreeObserver.OnScrollChangedListener { invalidate() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnScrollChangedListener(onScroll)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnScrollChangedListener(onScroll)
+        super.onDetachedFromWindow()
+    }
 
     // ---------- public API ----------
     fun setCurve(curve: FloatArray) {
@@ -158,10 +172,10 @@ class PitchEditorView @JvmOverloads constructor(
         for (m in minMidi.toInt()..maxMidi.toInt()) {
             val y = midiToY(m.toFloat())
             if (m % 12 == 0) {
-                canvas.drawLine(0f, y, width.toFloat(), y, cPaint)
+                canvas.drawLine(visible.left.toFloat(), y, visible.right.toFloat(), y, cPaint)
                 canvas.drawText(noteName(m), labelX, y - 3f * dp, textPaint)
             } else {
-                canvas.drawLine(0f, y, width.toFloat(), y, gridPaint)
+                canvas.drawLine(visible.left.toFloat(), y, visible.right.toFloat(), y, gridPaint)
             }
         }
         if (f0.isEmpty()) {
@@ -180,7 +194,9 @@ class PitchEditorView @JvmOverloads constructor(
     private fun drawCurve(canvas: Canvas, arr: FloatArray, paint: Paint) {
         val path = Path()
         var prevVoiced = false
-        for (i in arr.indices) {
+        val first = max(0, (visible.left / ppf).toInt() - 2)
+        val last = min(arr.size - 1, (visible.right / ppf).toInt() + 2)
+        for (i in first..last) {
             if (arr[i] > 0f) {
                 val x = (i + 0.5f) * ppf
                 val y = midiToY(hzToMidi(arr[i]).coerceIn(minMidi, maxMidi))
