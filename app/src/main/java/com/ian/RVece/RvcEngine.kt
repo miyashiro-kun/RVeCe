@@ -37,6 +37,13 @@ class RvcEngine {
     private var retrieved: Array<FloatArray>? = null
     @Volatile var indexRate = 0.5f
 
+    /**
+     * Ambang suara bersuara RMVPE. RVC memakai 0,03, tetapi pada acapella dengan napas/reverb ambang itu
+     * meloloskan frame derau sebagai "bersuara" dengan nada acak. Naikkan bila masih ada lonjakan,
+     * turunkan bila bagian pelan malah jadi tak bernada.
+     */
+    @Volatile var voicingThreshold = 0.1f
+
     fun loadIndex(f: File) { index = FeatureIndex(f); retrievedFor = null }
     fun clearIndex() { index = null; retrievedFor = null; retrieved = null }
 
@@ -80,7 +87,8 @@ class RvcEngine {
      * memori tidak membengkak. Kelipatan 320 sampel menjaga fitur (50/dtk) dan f0 (100/dtk) tetap sejajar.
      * @param onChunk dipanggil (bagian ke-i, jumlah bagian) sebelum tiap potongan diproses
      */
-    fun analyze(audio16k: FloatArray, onChunk: (Int, Int) -> Unit = { _, _ -> }): Analysis {
+    fun analyze(rawAudio16k: FloatArray, onChunk: (Int, Int) -> Unit = { _, _ -> }): Analysis {
+        val audio16k = AudioFx.rvcHighPass(rawAudio16k)
         val n = audio16k.size
         if (n <= SINGLE_PASS) {
             val a = analyzeChunk(audio16k)
@@ -152,14 +160,14 @@ class RvcEngine {
             )
             for (n in names.drop(1)) {
                 if (n.contains("thresh", true)) {
-                    rmvpeInputs[n] = OnnxTensor.createTensor(env, floatArrayOf(0.03f))
+                    rmvpeInputs[n] = OnnxTensor.createTensor(env, floatArrayOf(voicingThreshold))
                 }
             }
             f0 = rmvpe.run(rmvpeInputs).use { r ->
                 val tensor = r[0] as OnnxTensor
                 val shape = tensor.info.shape
                 val raw = flatten(tensor.value)
-                if (shape.size == 3 && shape[2] == 360L) decodeSalience(raw, 0.03f) else raw
+                if (shape.size == 3 && shape[2] == 360L) decodeSalience(raw, voicingThreshold) else raw
             }
         } finally {
             rmvpeInputs.values.forEach { it.close() }
@@ -195,9 +203,13 @@ class RvcEngine {
     }
 
     /**
-     * Merapikan kurva f0 dari RMVPE: membuang nilai di luar jangkauan suara, memperbaiki lonjakan
-     * pendek (kesalahan oktaf / frame liar) dan menghaluskan dengan median. Nada yang memang
-     * berpindah jauh dan bertahan lama tidak disentuh.
+     * Merapikan kurva f0 dari RMVPE:
+     *  1) nilai di luar jangkauan suara dibuang;
+     *  2) kesalahan oktaf (tepat 2x / 0,5x nada sekitarnya) yang berlangsung <= 300 ms dilipat balik;
+     *  3) lonjakan pendek (<= 80 ms) yang jauh dari nada sekitarnya diinterpolasi;
+     *  4) segmen bersuara < 60 ms (biasanya napas/derau) dibuang;
+     *  5) median 5 frame menghaluskan sisa getaran.
+     * Nada yang memang berpindah jauh dan bertahan lama tidak disentuh.
      */
     private fun cleanF0(raw: FloatArray): FloatArray {
         val n = raw.size
@@ -212,15 +224,38 @@ class RvcEngine {
             return v[v.size / 2]
         }
 
-        // 1) tandai frame yang jauh dari nada sekitarnya (> ~5 semiton)
-        val bad = BooleanArray(n)
+        // 2) kesalahan oktaf
+        val dir = IntArray(n)
         for (i in 0 until n) {
             if (f[i] <= 0f) continue
-            val m = voicedMedian(f, i, 25)
-            if (m > 0f) { val r = f[i] / m; bad[i] = r > 1.35f || r < 0.74f }
+            val m = voicedMedian(f, i, 50)
+            if (m <= 0f) continue
+            val r = f[i] / m
+            dir[i] = when {
+                r in 1.8f..2.25f -> 1
+                r in 0.44f..0.56f -> -1
+                else -> 0
+            }
         }
-        // 2) lonjakan pendek (<= 80 ms) diinterpolasi dari tetangga yang baik; yang panjang dianggap nada asli
         var i = 0
+        while (i < n) {
+            if (dir[i] == 0) { i++; continue }
+            var j = i
+            while (j < n && dir[j] == dir[i]) j++
+            if (j - i <= OCTAVE_FIX_MAX) {
+                for (k in i until j) f[k] = if (dir[i] > 0) f[k] / 2f else f[k] * 2f
+            }
+            i = j
+        }
+
+        // 3) lonjakan pendek (> ~5 semiton dari nada sekitar)
+        val bad = BooleanArray(n)
+        for (k in 0 until n) {
+            if (f[k] <= 0f) continue
+            val m = voicedMedian(f, k, 25)
+            if (m > 0f) { val r = f[k] / m; bad[k] = r > 1.35f || r < 0.74f }
+        }
+        i = 0
         while (i < n) {
             if (!bad[i]) { i++; continue }
             var j = i
@@ -237,16 +272,18 @@ class RvcEngine {
             }
             i = j
         }
-        // 3) buang segmen bersuara yang terlalu pendek (< 3 frame)
+
+        // 4) segmen bersuara terlalu pendek
         i = 0
         while (i < n) {
             if (f[i] <= 0f) { i++; continue }
             var j = i
             while (j < n && f[j] > 0f) j++
-            if (j - i < 3) for (k in i until j) f[k] = 0f
+            if (j - i < MIN_VOICED) for (k in i until j) f[k] = 0f
             i = j
         }
-        // 4) median 5 frame pada frame bersuara
+
+        // 5) median 5 frame
         val out = f.copyOf()
         for (k in 0 until n) if (f[k] > 0f) {
             val m = voicedMedian(f, k, 2)
@@ -368,5 +405,7 @@ class RvcEngine {
         const val SYN_CTX = 50
         const val F0_MIN = 50f
         const val F0_MAX = 1100f
+        const val OCTAVE_FIX_MAX = 30
+        const val MIN_VOICED = 6
     }
 }

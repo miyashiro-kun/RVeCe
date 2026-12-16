@@ -34,6 +34,14 @@ object AudioFx {
         return x
     }
 
+    /** Seperti RVC: high-pass 48 Hz sebelum analisis, membuang rumble/dengung yang mengacaukan pitch. */
+    fun rvcHighPass(input: FloatArray): FloatArray {
+        if (input.isEmpty()) return input
+        val x = input.copyOf()
+        highPass(x, 48f)
+        return x
+    }
+
     // ------------------------------------------------------------ high-pass
 
     /** Dua biquad Butterworth berurutan (24 dB per oktaf), memotong dengung dan hembusan angin. */
