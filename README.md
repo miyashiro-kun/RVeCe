@@ -2,10 +2,6 @@
 
 Offline text-to-voice, voice changer and pitch editor using an RVC model exported to ONNX.
 
-## Build on GitHub
-1. Create a GitHub repo and fork this folder to the `main` branch.
-2. Open **Actions** -> **Build Android APK** (runs on every push, or click "Run workflow").
-3. Download the `rvc-voice-release-apk` artifact, unzip, install `app-release.apk`.
 
 ## Models needed (ONNX, picked inside the app)
 - Your RVC voice model exported to ONNX (inputs: phone, phone_lengths, pitch, pitchf, ds, rnd)
