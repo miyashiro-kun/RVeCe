@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.text.TextUtils
+import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -24,16 +25,17 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
-import com.google.android.material.snackbar.Snackbar
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -73,7 +75,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomNav: BottomNavigationView
     private lateinit var pages: List<View>
     private lateinit var splitPages: List<SplitPage>
-    private lateinit var progress: LinearProgressIndicator
+    private lateinit var island: IslandView
 
     private lateinit var tvReady: TextView
     private lateinit var tvModelState: TextView
@@ -92,10 +94,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var waveLive: WaveformView
     private lateinit var heroWave: WaveformView
     private lateinit var editor: PitchEditorView
-    private lateinit var miniPlayer: View
+    private lateinit var miniPlayer: SwipeDismissCard
     private lateinit var btnPlay: MaterialButton
     private lateinit var resultWave: WaveformView
     private lateinit var tvResultInfo: TextView
+    private lateinit var btnEditorPlay: MaterialButton
+    private lateinit var tvEditorTime: TextView
+
+    /** True bila berkas hasil di disk sama dengan yang tergambar di editor (bukan dari riwayat). */
+    private var outMatchesEditor = false
 
     private val outFile get() = File(getExternalFilesDir(null) ?: filesDir, "rvc_output.wav")
 
@@ -132,8 +139,9 @@ class MainActivity : AppCompatActivity() {
             if (!recording) return
             val elapsed = SystemClock.elapsedRealtime() - recordStartMs
             val s = (elapsed / 1000).toInt()
-            tvTimer.text = "%02d:%02d".format(s / 60, s % 60)
-            if (elapsed >= MAX_RECORD_MS) stopRecording() else ui.postDelayed(this, 200)
+            tvTimer.text = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+            else "%02d:%02d".format(s / 60, s % 60)
+            ui.postDelayed(this, 200)
         }
     }
 
@@ -142,7 +150,12 @@ class MainActivity : AppCompatActivity() {
             val p = player ?: return
             try {
                 val d = p.duration
-                if (d > 0) resultWave.progress = p.currentPosition / d.toFloat()
+                val pos = p.currentPosition
+                if (d > 0) resultWave.progress = pos / d.toFloat()
+                if (outMatchesEditor && !editor.isScrubbing) {
+                    editor.setPlayhead(pos, follow = true)
+                    updateEditorTime(pos)
+                }
             } catch (_: IllegalStateException) { return }
             ui.postDelayed(this, 50)
         }
@@ -182,7 +195,7 @@ class MainActivity : AppCompatActivity() {
             findViewById(R.id.pageRecord), findViewById(R.id.pageEditor),
             findViewById(R.id.pageModels)
         )
-        progress = findViewById(R.id.progress)
+        island = findViewById(R.id.island)
         tvReady = findViewById(R.id.tvReady)
         tvModelState = findViewById(R.id.tvModelState)
         tvHubertState = findViewById(R.id.tvHubertState)
@@ -204,6 +217,8 @@ class MainActivity : AppCompatActivity() {
         btnPlay = findViewById(R.id.btnPlay)
         resultWave = findViewById(R.id.resultWave)
         tvResultInfo = findViewById(R.id.tvResultInfo)
+        btnEditorPlay = findViewById(R.id.btnEditorPlay)
+        tvEditorTime = findViewById(R.id.tvEditorTime)
     }
 
     private fun setupNavigation() {
@@ -245,6 +260,14 @@ class MainActivity : AppCompatActivity() {
         bindPitch(sliderTts, sliderRec)
         bindPitch(sliderRec, sliderTts)
         findViewById<View>(R.id.btnSpeak).setOnClickListener { speak() }
+        styleDropdown(findViewById(R.id.ddAccent))
+        styleDropdown(findViewById(R.id.ddExpression))
+    }
+
+    /** Daftar pilihan ikut membulat seperti kartu dan kolom isiannya. */
+    private fun styleDropdown(menu: MaterialAutoCompleteTextView) {
+        menu.setDropDownBackgroundDrawable(ContextCompat.getDrawable(this, R.drawable.bg_dropdown))
+        menu.dropDownVerticalOffset = (4 * resources.displayMetrics.density).toInt()
     }
 
     private fun setupRecord() {
@@ -287,10 +310,32 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnUndo).setOnClickListener { editor.undo() }
         findViewById<View>(R.id.btnReset).setOnClickListener { editor.reset() }
         findViewById<View>(R.id.btnRender).setOnClickListener { renderEdited() }
+        btnEditorPlay.setOnClickListener {
+            when {
+                player != null -> stopPlayback()
+                !outFile.exists() -> note(getString(R.string.msg_nothing))
+                !outMatchesEditor -> note(getString(R.string.msg_editor_mismatch))
+                else -> startPlayback(if (editor.playheadMs >= editor.totalMs - 80) 0 else editor.playheadMs)
+            }
+        }
+        // Menggeser playhead juga memindahkan suara yang sedang diputar.
+        editor.onSeek = { ms ->
+            try {
+                player?.seekTo(ms.toLong(), MediaPlayer.SEEK_CLOSEST)
+            } catch (_: IllegalStateException) {}
+            updateEditorTime(ms)
+        }
+    }
+
+    private fun updateEditorTime(ms: Int) {
+        fun fmt(t: Int) = "%d:%02d.%d".format(t / 60000, t / 1000 % 60, t / 100 % 10)
+        tvEditorTime.text = "${fmt(ms)} / ${fmt(editor.totalMs)}"
     }
 
     private fun setupPlayer() {
         btnPlay.setOnClickListener { if (player != null) stopPlayback() else startPlayback() }
+        // Geser ke samping atau ke bawah untuk menutup pemutar; suara yang jalan ikut berhenti.
+        miniPlayer.onDismissed = { stopPlayback() }
         findViewById<View>(R.id.btnSave).setOnClickListener {
             if (outFile.exists()) saveResult.launch("rvc_voice.wav") else note(getString(R.string.msg_nothing))
         }
@@ -481,7 +526,8 @@ class MainActivity : AppCompatActivity() {
                 val peaks = computePeaks(pcm.samples, 96)
                 val seconds = pcm.samples.size / pcm.sampleRate
                 runOnUiThread {
-                    miniPlayer.visibility = View.VISIBLE
+                    outMatchesEditor = false
+                    showMiniPlayer()
                     resultWave.setPeaks(peaks)
                     tvResultInfo.text = "%d:%02d".format(seconds / 60, seconds % 60)
                     startPlayback()
@@ -615,13 +661,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun busy(on: Boolean) = runOnUiThread {
         busyCount = max(0, busyCount + if (on) 1 else -1)
-        progress.visibility = if (busyCount > 0) View.VISIBLE else View.GONE
+        island.setBusy(busyCount > 0)
     }
 
-    private fun note(s: String) {
-        val bar = Snackbar.make(root, s, Snackbar.LENGTH_LONG)
-        bar.setAnchorView(if (miniPlayer.visibility == View.VISIBLE) miniPlayer else bottomNav)
-        bar.show()
+    /** Toast singkat di Dynamic Island. Bisa dipanggil dari thread mana pun. */
+    private fun note(s: String) = runOnUiThread { island.toast(s) }
+
+    /** Keterangan tahap proses; tampil di island selama proses berjalan, lalu hilang sendiri. */
+    private fun status(s: String) = runOnUiThread { island.setProgressLabel(s) }
+
+    /** Pemutar muncul dari bawah dengan pantulan. */
+    private fun showMiniPlayer() {
+        if (miniPlayer.visibility == View.VISIBLE) return
+        miniPlayer.animate().cancel()
+        miniPlayer.translationX = 0f
+        miniPlayer.alpha = 0f
+        miniPlayer.translationY = 96 * resources.displayMetrics.density
+        miniPlayer.visibility = View.VISIBLE
+        miniPlayer.animate().alpha(1f).setStartDelay(0).setDuration(160)
+            .setInterpolator(DecelerateInterpolator()).start()
+        SpringAnimation(miniPlayer, DynamicAnimation.TRANSLATION_Y, 0f).apply {
+            getSpring().setDampingRatio(0.55f).setStiffness(SpringForce.STIFFNESS_LOW + 100f)
+            start()
+        }
     }
 
     private fun requireModels(): Boolean {
@@ -656,7 +718,7 @@ class MainActivity : AppCompatActivity() {
     // -------------------------------------------------------------- models
 
     private fun importModel(uri: Uri, name: String, slot: Int, loader: (File) -> Unit) {
-        note(getString(R.string.msg_loading, name))
+        status(getString(R.string.msg_loading, name))
         busy(true)
         worker.execute {
             try {
@@ -736,7 +798,7 @@ class MainActivity : AppCompatActivity() {
         if (text.isEmpty()) return note(getString(R.string.msg_empty_text))
         if (!ttsReady) return note(getString(R.string.msg_tts_not_ready))
         if (!requireModels()) return
-        note(getString(R.string.msg_tts_gen))
+        status(getString(R.string.msg_tts_gen))
         busy(true)
         val ttsFile = File(cacheDir, "tts.wav")
         val style = expression
@@ -778,16 +840,18 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { note(getString(R.string.msg_too_short)) }
             return
         }
-        runOnUiThread { note(getString(R.string.msg_analysing, audio16k.size / 16000f)) }
+        status(getString(R.string.msg_analysing, audio16k.size / 16000f))
         busy(true)
         worker.execute {
             try {
-                val a = engine.analyze(audio16k)
+                val a = engine.analyze(audio16k) { i, n ->
+                    if (n > 1) status(getString(R.string.msg_chunk_analyse, i, n))
+                }
                 lastAnalysis = a
                 sourceLabel = label
                 val curve = shapePitch(a.f0, range)
-                runOnUiThread { editor.setCurve(curve) }
-                render(a, curve)
+                runOnUiThread { editor.setCurve(curve); updateEditorTime(0) }
+                render(a, curve, 0)
             } catch (e: Throwable) {
                 runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
             } finally {
@@ -799,11 +863,12 @@ class MainActivity : AppCompatActivity() {
     private fun renderEdited() {
         val a = lastAnalysis ?: return note(getString(R.string.msg_convert_first))
         val curve = editor.getCurve()
-        note(getString(R.string.msg_render_edit))
+        val resumeAt = editor.playheadMs
+        status(getString(R.string.msg_render_edit))
         busy(true)
         worker.execute {
             try {
-                render(a, curve)
+                render(a, curve, resumeAt)
             } catch (e: Throwable) {
                 runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
             } finally {
@@ -812,22 +877,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun render(a: RvcEngine.Analysis, curve: FloatArray) {
+    /** @param playFromMs posisi awal pemutaran hasil; setelah edit, lanjut dari penanda editor. */
+    private fun render(a: RvcEngine.Analysis, curve: FloatArray, playFromMs: Int) {
         val t0 = System.currentTimeMillis()
         val sr = modelSr()
-        val out = engine.synthesize(a, curve, pitchShift())
+        val out = engine.synthesize(a, curve, pitchShift()) { i, n ->
+            if (n > 1) status(getString(R.string.msg_chunk_synth, i, n))
+        }
         AudioUtils.writeWav(outFile, out, sr)
         history.add(outFile, sourceLabel)
         val dt = (System.currentTimeMillis() - t0) / 1000f
         val peaks = computePeaks(out, 96)
+        val framePeaks = computePeaks(out, curve.size)
         val seconds = (out.size / sr.toFloat()).toInt()
         runOnUiThread {
             note(getString(R.string.msg_rendered, dt))
-            miniPlayer.visibility = View.VISIBLE
+            showMiniPlayer()
             resultWave.setPeaks(peaks)
-            tvResultInfo.text = "%d:%02d".format(seconds / 60, seconds % 60)
+            tvResultInfo.text = if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+            else "%d:%02d".format(seconds / 60, seconds % 60)
+            editor.setWave(framePeaks)
+            outMatchesEditor = true
             refreshHistory()
-            startPlayback()
+            startPlayback(if (playFromMs >= editor.totalMs - 80) 0 else playFromMs)
         }
     }
 
@@ -850,17 +922,22 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------- playback
 
-    private fun startPlayback() {
+    private fun startPlayback(fromMs: Int = 0) {
         if (!outFile.exists()) return note(getString(R.string.msg_nothing))
         stopPlayback()
         try {
             player = MediaPlayer().apply {
                 setDataSource(outFile.absolutePath)
-                setOnCompletionListener { stopPlayback() }
+                setOnCompletionListener {
+                    stopPlayback()
+                    if (outMatchesEditor) { editor.setPlayhead(0); updateEditorTime(0) }
+                }
                 prepare()
+                if (fromMs > 0 && fromMs < duration - 50) seekTo(fromMs.toLong(), MediaPlayer.SEEK_CLOSEST)
                 start()
             }
-            btnPlay.setIconResource(R.drawable.ic_stop)
+            setPlayIcons(true)
+            if (outMatchesEditor) editor.revealPlayhead()
             ui.post(playTick)
         } catch (e: Throwable) {
             player?.release()
@@ -873,8 +950,14 @@ class MainActivity : AppCompatActivity() {
         ui.removeCallbacks(playTick)
         player?.release()
         player = null
-        btnPlay.setIconResource(R.drawable.ic_play)
+        setPlayIcons(false)
         resultWave.progress = 0f
+    }
+
+    private fun setPlayIcons(playing: Boolean) {
+        val icon = if (playing) R.drawable.ic_stop else R.drawable.ic_play
+        btnPlay.setIconResource(icon)
+        btnEditorPlay.setIconResource(icon)
     }
 
     override fun onStop() {
@@ -892,7 +975,4 @@ class MainActivity : AppCompatActivity() {
         worker.shutdown()
     }
 
-    companion object {
-        private const val MAX_RECORD_MS = 30_000L
-    }
 }

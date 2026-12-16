@@ -51,7 +51,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="8dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -81,6 +81,28 @@
                 android:layout_marginStart="6dp"
                 android:layout_marginEnd="16dp"
                 android:text="@string/legend_edit" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/tvEditorTime"
+                style="@style/Text.Caption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="0:00.0 / 0:00.0" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnEditorPlay"
+                style="@style/Widget.Material3.Button.IconButton.Filled"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:contentDescription="@string/cd_editor_play"
+                app:icon="@drawable/ic_play" />
         </LinearLayout>
 
         <TextView

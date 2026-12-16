@@ -32,10 +32,10 @@
     <string name="rec_sub">Bicara ke mikrofon, suaramu langsung diubah.</string>
     <string name="rec_idle">Ketuk untuk mulai merekam</string>
     <string name="rec_active">Merekam… ketuk untuk berhenti</string>
-    <string name="rec_limit">Maksimal 30 detik</string>
+    <string name="rec_limit">Tanpa batas durasi</string>
     <string name="rec_pick">Pilih file WAV</string>
     <string name="editor_title">Editor Pitch</string>
-    <string name="editor_sub">Gambar ulang nada hasil konversi, lalu render ulang.</string>
+    <string name="editor_sub">Geser penanda di penggaris waktu untuk mendengarkan, lalu gambar ulang nadanya dan render ulang.</string>
     <string name="legend_orig">Asli</string>
     <string name="legend_edit">Hasil edit</string>
     <string name="mode_scroll">Geser</string>
@@ -90,4 +90,9 @@
     <string name="history_title">Riwayat audio</string>
     <string name="history_empty">Belum ada audio. Hasil yang Anda buat akan muncul di sini.</string>
     <string name="models_saved">Model tersimpan</string>
+    <string name="island_working">Memproses …</string>
+    <string name="msg_chunk_analyse">Menganalisis bagian %1$d dari %2$d …</string>
+    <string name="msg_chunk_synth">Membuat suara bagian %1$d dari %2$d …</string>
+    <string name="msg_editor_mismatch">Audio aktif berasal dari riwayat. Konversi atau render ulang dulu untuk memutar di editor.</string>
+    <string name="cd_editor_play">Putar atau hentikan dari posisi penanda</string>
 </resources>

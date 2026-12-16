@@ -10,6 +10,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
+import android.widget.HorizontalScrollView
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
@@ -28,6 +29,16 @@ class PitchEditorView @JvmOverloads constructor(
     enum class Mode { SCROLL, DRAW, ERASE, SELECT }
 
     var mode = Mode.SCROLL
+
+    /** Posisi putar dalam milidetik. Digeser lewat penggaris di atas grafik. */
+    var playheadMs = 0
+        private set
+    val totalMs get() = f0.size * 10
+    var isScrubbing = false
+        private set
+
+    /** Dipanggil saat pengguna menggeser playhead; argumennya posisi baru dalam milidetik. */
+    var onSeek: ((Int) -> Unit)? = null
 
     private var f0 = FloatArray(0)
     private var orig = FloatArray(0)
@@ -59,6 +70,21 @@ class PitchEditorView @JvmOverloads constructor(
     private val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#8A86A0"); textSize = 14f * dp
     }
+    private val rulerPaint = Paint().apply { color = Color.parseColor("#F4FFFFFF") }
+    private val rulerLine = Paint().apply { color = Color.parseColor("#D3CCE6"); strokeWidth = dp }
+    private val tickPaint = Paint().apply { color = Color.parseColor("#A9A3C0"); strokeWidth = dp }
+    private val tickText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#6B6880"); textSize = 10f * dp
+    }
+    private val headLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#6D5BD0"); strokeWidth = 2f * dp
+    }
+    private val headFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#6D5BD0") }
+    private val headRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val wavePaint = Paint().apply { color = Color.parseColor("#306D5BD0") }
+    private val rulerH = 28f * dp
+    private var wave = FloatArray(0)
+    private var scrubX = 0f
     private val visible = Rect()
 
     // Hanya bagian yang terlihat yang digambar, jadi gambar ulang saat digulir.
@@ -71,6 +97,8 @@ class PitchEditorView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         viewTreeObserver.removeOnScrollChangedListener(onScroll)
+        isScrubbing = false
+        removeCallbacks(edgeScroll)
         super.onDetachedFromWindow()
     }
 
@@ -80,11 +108,47 @@ class PitchEditorView @JvmOverloads constructor(
         orig = curve.copyOf()
         undoStack.clear()
         selStart = -1; selEnd = -1
+        playheadMs = 0
+        wave = FloatArray(0)
         requestLayout()
         invalidate()
     }
 
     fun getCurve(): FloatArray = f0.copyOf()
+
+    /** Gelombang suara hasil, satu nilai (0..1) per frame, digambar samar di dasar grafik. */
+    fun setWave(peaks: FloatArray) {
+        wave = peaks
+        invalidate()
+    }
+
+    /** Memindahkan playhead. [follow] menggulir grafik supaya playhead tetap terlihat. */
+    fun setPlayhead(ms: Int, follow: Boolean = false) {
+        playheadMs = ms.coerceIn(0, totalMs)
+        if (follow) followPlayhead()
+        invalidate()
+    }
+
+    /** Menggulir grafik ke playhead jika sedang di luar layar. */
+    fun revealPlayhead() {
+        val sv = parent as? HorizontalScrollView ?: return
+        val x = playheadX().toInt()
+        if (x < sv.scrollX || x > sv.scrollX + sv.width) {
+            sv.scrollTo((x - sv.width * 0.25f).toInt().coerceAtLeast(0), 0)
+        }
+    }
+
+    private fun playheadX() = playheadMs / 10f * ppf
+
+    /** Hanya mengikuti saat playhead mencapai tepi kanan, jadi gulir manual tidak dilawan. */
+    private fun followPlayhead() {
+        val sv = parent as? HorizontalScrollView ?: return
+        val x = playheadX()
+        val left = sv.scrollX.toFloat()
+        val w = sv.width.toFloat()
+        if (x >= left && x > left + w * 0.85f) sv.scrollTo((x - w * 0.2f).toInt().coerceAtLeast(0), 0)
+        else if (x < left && x > left - w) sv.scrollTo((x - w * 0.2f).toInt().coerceAtLeast(0), 0)
+    }
 
     fun undo() {
         if (undoStack.isNotEmpty()) {
@@ -182,6 +246,7 @@ class PitchEditorView @JvmOverloads constructor(
             canvas.drawText(context.getString(R.string.editor_empty), labelX + 40f * dp, height / 2f, emptyPaint)
             return
         }
+        drawWave(canvas)
         if (selStart >= 0) {
             val a = min(selStart, selEnd) * ppf
             val b = (max(selStart, selEnd) + 1) * ppf
@@ -189,6 +254,48 @@ class PitchEditorView @JvmOverloads constructor(
         }
         drawCurve(canvas, orig, origPaint)
         drawCurve(canvas, f0, curvePaint)
+        drawRuler(canvas)
+        drawPlayhead(canvas)
+    }
+
+    private fun drawWave(canvas: Canvas) {
+        if (wave.isEmpty()) return
+        val first = max(0, (visible.left / ppf).toInt() - 1)
+        val last = min(wave.size - 1, (visible.right / ppf).toInt() + 1)
+        val maxH = height * 0.3f
+        for (i in first..last) {
+            val h = max(dp, wave[i] * maxH)
+            canvas.drawRect(i * ppf, height - h, i * ppf + ppf * 0.7f, height.toFloat(), wavePaint)
+        }
+    }
+
+    /** Penggaris waktu di atas grafik: sentuh atau geser untuk memindahkan playhead. */
+    private fun drawRuler(canvas: Canvas) {
+        val l = visible.left.toFloat()
+        val r = visible.right.toFloat()
+        canvas.drawRect(l, 0f, r, rulerH, rulerPaint)
+        canvas.drawLine(l, rulerH, r, rulerH, rulerLine)
+        val perSec = 100f * ppf
+        val firstHalf = max(0, (l / (perSec / 2f)).toInt() - 1)
+        val lastHalf = ((r / (perSec / 2f)).toInt() + 1).coerceAtMost((totalMs / 500) + 1)
+        for (k in firstHalf..lastHalf) {
+            val x = k * perSec / 2f
+            if (k % 2 == 0) {
+                canvas.drawLine(x, rulerH * 0.45f, x, rulerH, tickPaint)
+                val sec = k / 2
+                canvas.drawText("%d:%02d".format(sec / 60, sec % 60), x + 3f * dp, rulerH * 0.62f, tickText)
+            } else {
+                canvas.drawLine(x, rulerH * 0.72f, x, rulerH, tickPaint)
+            }
+        }
+    }
+
+    private fun drawPlayhead(canvas: Canvas) {
+        val x = playheadX()
+        canvas.drawLine(x, rulerH, x, height.toFloat(), headLine)
+        val cy = rulerH / 2f
+        canvas.drawCircle(x, cy, 11f * dp, headRing)
+        canvas.drawCircle(x, cy, 8.5f * dp, headFill)
     }
 
     private fun drawCurve(canvas: Canvas, arr: FloatArray, paint: Paint) {
@@ -208,7 +315,55 @@ class PitchEditorView @JvmOverloads constructor(
     }
 
     // ---------- touch ----------
+    private val edgeScroll = object : Runnable {
+        override fun run() {
+            if (!isScrubbing) return
+            val sv = parent as? HorizontalScrollView
+            if (sv != null) {
+                getLocalVisibleRect(visible)
+                val zone = 56f * dp
+                val dx = when {
+                    scrubX < visible.left + zone -> -(visible.left + zone - scrubX) / zone * 14f * dp
+                    scrubX > visible.right - zone -> (scrubX - (visible.right - zone)) / zone * 14f * dp
+                    else -> 0f
+                }
+                if (dx != 0f) {
+                    val before = sv.scrollX
+                    sv.scrollBy(dx.toInt(), 0)
+                    scrubX += sv.scrollX - before
+                    scrubTo(scrubX)
+                }
+            }
+            postOnAnimation(this)
+        }
+    }
+
+    private fun scrubTo(x: Float) {
+        playheadMs = ((x / ppf) * 10f).toInt().coerceIn(0, totalMs)
+        invalidate()
+        onSeek?.invoke(playheadMs)
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && f0.isNotEmpty() && e.y <= rulerH) {
+            isScrubbing = true
+            parent?.requestDisallowInterceptTouchEvent(true)
+            scrubX = e.x
+            scrubTo(scrubX)
+            postOnAnimation(edgeScroll)
+            return true
+        }
+        if (isScrubbing) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> { scrubX = e.x; scrubTo(scrubX) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isScrubbing = false
+                    removeCallbacks(edgeScroll)
+                    invalidate()
+                }
+            }
+            return true
+        }
         if (mode == Mode.SCROLL || f0.isEmpty()) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

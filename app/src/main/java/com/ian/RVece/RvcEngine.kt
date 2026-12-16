@@ -75,7 +75,41 @@ class RvcEngine {
         return listOf(d("model", synth), d("hubert", hubert), d("rmvpe", rmvpe)).joinToString("\n")
     }
 
-    fun analyze(audio16k: FloatArray): Analysis {
+    /**
+     * Audio panjang dianalisis per potongan 20 detik (plus 0,5 detik konteks di kiri-kanan) supaya
+     * memori tidak membengkak. Kelipatan 320 sampel menjaga fitur (50/dtk) dan f0 (100/dtk) tetap sejajar.
+     * @param onChunk dipanggil (bagian ke-i, jumlah bagian) sebelum tiap potongan diproses
+     */
+    fun analyze(audio16k: FloatArray, onChunk: (Int, Int) -> Unit = { _, _ -> }): Analysis {
+        val n = audio16k.size
+        if (n <= SINGLE_PASS) return analyzeChunk(audio16k)
+        val parts = (n + CHUNK - 1) / CHUNK
+        val feats = ArrayList<FloatArray>()
+        val f0 = ArrayList<FloatArray>()
+        var s = 0
+        var part = 0
+        while (s < n) {
+            onChunk(++part, parts)
+            val e = min(n, s + CHUNK)
+            val last = e == n
+            val from = max(0, s - PAD)
+            val to = if (last) n else min(n, e + PAD)
+            val a = analyzeChunk(audio16k.copyOfRange(from, to))
+            val skip = (s - from) / 320
+            val take = (if (last) a.feats.size - skip else (e - s) / 320)
+                .coerceIn(0, max(0, a.feats.size - skip))
+            for (i in 0 until take) feats.add(a.feats[skip + i])
+            f0.add(FloatArray(take * 2) { i -> a.f0.getOrElse(skip * 2 + i) { 0f } })
+            s = e
+        }
+        require(feats.isNotEmpty()) { "Audio too short" }
+        val allF0 = FloatArray(f0.sumOf { it.size })
+        var p = 0
+        for (c in f0) { System.arraycopy(c, 0, allF0, p, c.size); p += c.size }
+        return Analysis(feats.toTypedArray(), allF0)
+    }
+
+    private fun analyzeChunk(audio16k: FloatArray): Analysis {
         val hubert = hubert ?: error("HuBERT model not loaded")
         val rmvpe = rmvpe ?: error("RMVPE model not loaded")
 
@@ -158,14 +192,45 @@ class RvcEngine {
     }
 
     /** @param f0 pitch in Hz per 10 ms frame (0 = unvoiced); may be edited by the user. */
-    fun synthesize(a: Analysis, f0: FloatArray, pitchShift: Int): FloatArray {
-        val synth = synth ?: error("RVC model not loaded")
+    fun synthesize(
+        a: Analysis, f0: FloatArray, pitchShift: Int, onChunk: (Int, Int) -> Unit = { _, _ -> }
+    ): FloatArray {
         require(a.feats.isNotEmpty()) { "No features" }
         val feats = applyIndex(a)
-        val dim = feats[0].size
+        val total = min(feats.size * 2, f0.size)
+        require(total > 0) { "Audio too short" }
+        if (total <= SYN_CHUNK + 2 * SYN_CTX) return synthRange(feats, f0, 0, total, pitchShift)
 
-        val pLen = min(feats.size * 2, f0.size)
-        require(pLen > 0) { "Audio too short" }
+        // Audio panjang: sintesis per 15 detik dengan konteks 0,5 detik, lalu konteksnya dibuang.
+        val parts = ArrayList<FloatArray>()
+        val count = (total + SYN_CHUNK - 1) / SYN_CHUNK
+        var a0 = 0
+        var idx = 0
+        while (a0 < total) {
+            onChunk(++idx, count)
+            val b0 = min(total, a0 + SYN_CHUNK)
+            val lo = max(0, a0 - SYN_CTX)
+            val hi = min(total, b0 + SYN_CTX)
+            val out = synthRange(feats, f0, lo, hi, pitchShift)
+            val perFrame = out.size / (hi - lo)
+            val from = min(out.size, (a0 - lo) * perFrame)
+            val to = min(out.size, from + (b0 - a0) * perFrame)
+            parts.add(out.copyOfRange(from, to))
+            a0 = b0
+        }
+        val all = FloatArray(parts.sumOf { it.size })
+        var p = 0
+        for (c in parts) { System.arraycopy(c, 0, all, p, c.size); p += c.size }
+        return all
+    }
+
+    /** Sintesis frame dari lo sampai sebelum hi, memakai fitur dan f0 yang sudah utuh. */
+    private fun synthRange(
+        feats: Array<FloatArray>, f0: FloatArray, lo: Int, hi: Int, pitchShift: Int
+    ): FloatArray {
+        val synth = synth ?: error("RVC model not loaded")
+        val dim = feats[0].size
+        val pLen = hi - lo
         val factor = 2.0.pow(pitchShift / 12.0).toFloat()
         val melMin = 1127.0 * ln(1.0 + 50.0 / 700.0)
         val melMax = 1127.0 * ln(1.0 + 1100.0 / 700.0)
@@ -174,8 +239,8 @@ class RvcEngine {
         val pitch = LongArray(pLen)
         val pitchf = FloatArray(pLen)
         for (i in 0 until pLen) {
-            System.arraycopy(feats[i / 2], 0, phone, i * dim, dim)
-            val f = f0[i] * factor
+            System.arraycopy(feats[(lo + i) / 2], 0, phone, i * dim, dim)
+            val f = f0[lo + i] * factor
             pitchf[i] = f
             pitch[i] = if (f <= 0f) 1L else {
                 val mel = 1127.0 * ln(1.0 + f / 700.0)
@@ -227,5 +292,15 @@ class RvcEngine {
 
     fun close() {
         synth?.close(); hubert?.close(); rmvpe?.close()
+    }
+
+    private companion object {
+        /** Sampai 30 detik (16 kHz) tetap satu kali jalan seperti sebelumnya. */
+        const val SINGLE_PASS = 30 * 16000
+        const val CHUNK = 20 * 16000
+        const val PAD = 8000
+        /** Dalam frame 10 ms; keduanya genap agar tetap sejajar dengan fitur (2 frame per fitur). */
+        const val SYN_CHUNK = 1500
+        const val SYN_CTX = 50
     }
 }

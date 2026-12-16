@@ -3,7 +3,7 @@
 Offline text-to-voice, voice changer and pitch editor using an RVC model exported to ONNX.
 
 ## Build on GitHub
-1. Create a GitHub repo and push this folder to the `main` branch.
+1. Create a GitHub repo and fork this folder to the `main` branch.
 2. Open **Actions** -> **Build Android APK** (runs on every push, or click "Run workflow").
 3. Download the `rvc-voice-release-apk` artifact, unzip, install `app-release.apk`.
 
@@ -17,7 +17,7 @@ Set the sample rate field to your model's rate (32000 / 40000 / 48000).
 ## Screens (Material 3, bottom navigation)
 - **Beranda** - hero, shortcuts, model status and the model picker (voice model, HuBERT, RMVPE) + sample rate.
 - **Teks** - text to speech page: type text (or tap a sample phrase), set pitch, "Buat suara".
-- **Rekam** - voice changer page: tap the mic, live waveform + timer while recording (max 30 s), or pick a WAV file.
+- **Rekam** - voice changer page: tap the mic, live waveform + timer while recording (no time limit), or pick a WAV file.
 - **Pitch** - piano-roll pitch editor for the last conversion.
 - A mini player (play / stop, waveform, save as WAV) appears after every conversion.
 All UI text lives in `app/src/main/res/values/strings.xml`; colours in `colors.xml`.
@@ -29,7 +29,7 @@ After any conversion the detected pitch appears as a piano roll (grey = original
 - Tools apply to the selection, or to the whole clip if nothing is selected.
 - "Render edited pitch" re-runs only the voice model, so it is much faster than the first conversion.
 
-Voice changer reads 16-bit PCM WAV. Keep clips under ~30 s.
+Voice changer reads 16-bit PCM WAV. Long clips are processed in chunks, so there is no fixed length limit.
 
 ## Convert your RVC .pth to ONNX (on GitHub)
 1. Get your `.pth` to the workflow. The GitHub website only uploads files under 25 MB, so either:

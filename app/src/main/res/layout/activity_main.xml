@@ -22,17 +22,9 @@
             <include layout="@layout/page_editor" />
             <include layout="@layout/page_models" />
 
-            <com.google.android.material.progressindicator.LinearProgressIndicator
-                android:id="@+id/progress"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="top"
-                android:indeterminate="true"
-                android:visibility="gone"
-                app:trackThickness="3dp" />
         </FrameLayout>
 
-        <com.google.android.material.card.MaterialCardView
+        <com.ian.RVece.SwipeDismissCard
             android:id="@+id/miniPlayer"
             style="@style/Card.Rvc"
             android:layout_width="match_parent"
@@ -82,7 +74,7 @@
                     android:contentDescription="@string/cd_save"
                     app:icon="@drawable/ic_save" />
             </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+        </com.ian.RVece.SwipeDismissCard>
 
         <com.google.android.material.bottomnavigation.BottomNavigationView
             android:id="@+id/bottomNav"
@@ -91,4 +83,13 @@
             app:backgroundTint="@color/surface"
             app:menu="@menu/bottom_nav" />
     </LinearLayout>
+
+    <!-- Dynamic Island: status proses dan toast. Selalu paling atas. -->
+    <com.ian.RVece.IslandView
+        android:id="@+id/island"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="8dp"
+        android:visibility="gone" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>
