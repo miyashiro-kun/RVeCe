@@ -3,6 +3,7 @@ package com.example.rvcvoice
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import ai.onnxruntime.TensorInfo
 import java.io.File
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
@@ -48,17 +49,33 @@ class RvcEngine {
         val hubert = hubert ?: error("HuBERT model not loaded")
         val rmvpe = rmvpe ?: error("RMVPE model not loaded")
 
+        // --- ContentVec / HuBERT features (handles [1,1,N] or [1,N] input, [1,T,C] or [1,C,T] output)
+        val hubName = hubert.inputNames.first()
+        val hubRank = (hubert.inputInfo[hubName]?.info as? TensorInfo)?.shape?.size ?: 3
+        val hubShape = if (hubRank == 2) longArrayOf(1, audio16k.size.toLong())
+                       else longArrayOf(1, 1, audio16k.size.toLong())
         val feats: Array<FloatArray> = OnnxTensor.createTensor(
-            env, FloatBuffer.wrap(audio16k), longArrayOf(1, 1, audio16k.size.toLong())
+            env, FloatBuffer.wrap(audio16k), hubShape
         ).use { t ->
-            hubert.run(mapOf(hubert.inputNames.first() to t)).use { r ->
-                val flat = flatten(r[0].value)
-                val dim = if (flat.size % 768 == 0) 768 else 256
+            hubert.run(mapOf(hubName to t)).use { r ->
+                val tensor = r[0] as OnnxTensor
+                val shape = tensor.info.shape
+                val flat = flatten(tensor.value)
+                fun isDim(v: Long) = v == 256L || v == 768L
+                val dim: Int
+                val channelsFirst: Boolean
+                if (shape.size == 3 && isDim(shape[2])) { dim = shape[2].toInt(); channelsFirst = false }
+                else if (shape.size == 3 && isDim(shape[1])) { dim = shape[1].toInt(); channelsFirst = true }
+                else { dim = if (flat.size % 768 == 0) 768 else 256; channelsFirst = false }
                 val frames = flat.size / dim
-                Array(frames) { i -> flat.copyOfRange(i * dim, (i + 1) * dim) }
+                Array(frames) { i ->
+                    if (channelsFirst) FloatArray(dim) { c -> flat[c * frames + i] }
+                    else flat.copyOfRange(i * dim, (i + 1) * dim)
+                }
             }
         }
 
+        // --- RMVPE pitch (supports f0 output, or 360-bin salience output that is decoded here)
         val rmvpeInputs = HashMap<String, OnnxTensor>()
         val f0: FloatArray
         try {
@@ -71,11 +88,43 @@ class RvcEngine {
                     rmvpeInputs[n] = OnnxTensor.createTensor(env, floatArrayOf(0.03f))
                 }
             }
-            f0 = rmvpe.run(rmvpeInputs).use { r -> flatten(r[0].value) }
+            f0 = rmvpe.run(rmvpeInputs).use { r ->
+                val tensor = r[0] as OnnxTensor
+                val shape = tensor.info.shape
+                val raw = flatten(tensor.value)
+                if (shape.size == 3 && shape[2] == 360L) decodeSalience(raw, 0.03f) else raw
+            }
         } finally {
             rmvpeInputs.values.forEach { it.close() }
         }
         return Analysis(feats, f0)
+    }
+
+    /** RVC-style decoding of RMVPE's [T, 360] salience map into f0 in Hz (0 = unvoiced). */
+    private fun decodeSalience(s: FloatArray, threshold: Float): FloatArray {
+        val frames = s.size / 360
+        val out = FloatArray(frames)
+        for (t in 0 until frames) {
+            val base = t * 360
+            var maxV = -1f
+            var center = 0
+            for (b in 0 until 360) {
+                val v = s[base + b]
+                if (v > maxV) { maxV = v; center = b }
+            }
+            if (maxV <= threshold) continue
+            var ps = 0.0
+            var ws = 0.0
+            for (b in max(0, center - 4)..min(359, center + 4)) {
+                val w = s[base + b].toDouble()
+                ps += w * (20.0 * b + 1997.3794084376191)
+                ws += w
+            }
+            if (ws <= 0.0) continue
+            val f = 10.0 * 2.0.pow(ps / ws / 1200.0)
+            if (f > 10.0001) out[t] = f.toFloat()
+        }
+        return out
     }
 
     /** @param f0 pitch in Hz per 10 ms frame (0 = unvoiced); may be edited by the user. */
