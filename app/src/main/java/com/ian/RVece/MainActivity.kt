@@ -48,6 +48,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var store: ModelStore
     /** Berkas yang sedang dimuat: model, HuBERT, RMVPE. Hanya diubah di thread worker. */
     private val current = arrayOfNulls<File>(3)
+    private var currentIndex: File? = null
+    private val pickIndex = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { importModel(it, "index.bin", -1) { f -> engine.loadIndex(f) } }
+    }
     private val worker = Executors.newSingleThreadExecutor()
     private val recorder = AudioUtils.Recorder()
     private val ui = Handler(Looper.getMainLooper())
@@ -352,6 +356,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupModels() {
         store = ModelStore(this)
+        findViewById<View>(R.id.btnIndex).setOnClickListener { pickIndex.launch(arrayOf("*/*")) }
+        findViewById<View>(R.id.btnIndexClear).setOnClickListener {
+            worker.execute {
+                engine.clearIndex()
+                currentIndex = null
+                runOnUiThread { updateIndexLabel() }
+            }
+        }
+        findViewById<Slider>(R.id.sliderIndex).addOnChangeListener { _, value, _ ->
+            engine.indexRate = value
+            updateIndexLabel()
+        }
+        updateIndexLabel()
         findViewById<View>(R.id.btnSaveModel).setOnClickListener { saveModel() }
         refreshModels()
         store.lastUsed?.let { useModel(it) }
@@ -361,6 +378,7 @@ class MainActivity : AppCompatActivity() {
         val name = findViewById<EditText>(R.id.etModelName).text.toString().trim()
         if (name.isEmpty()) return note(getString(R.string.model_need_name))
         val sr = modelSr().toString()
+        val rate = findViewById<Slider>(R.id.sliderIndex).value
         busy(true)
         worker.execute {
             try {
@@ -368,7 +386,9 @@ class MainActivity : AppCompatActivity() {
                 if (files.size < 3) {
                     runOnUiThread { note(getString(R.string.msg_need_models)) }
                 } else {
-                    store.save(name, files, sr).forEachIndexed { i, f -> current[i] = f }
+                    val saved = store.save(name, files, sr, currentIndex, rate)
+                    saved.files.forEachIndexed { i, f -> current[i] = f }
+                    currentIndex = saved.index
                     runOnUiThread { refreshModels(); note(getString(R.string.model_saved, name)) }
                 }
             } catch (e: Throwable) {
@@ -391,9 +411,16 @@ class MainActivity : AppCompatActivity() {
                         current[i] = f
                     }
                 }
+                if (currentIndex != profile.index) {
+                    engine.clearIndex()
+                    currentIndex = null
+                    profile.index?.let { engine.loadIndex(it); currentIndex = it }
+                }
                 store.lastUsed = name
                 runOnUiThread {
                     etSr.setText(profile.sampleRate)
+                    findViewById<Slider>(R.id.sliderIndex).value = profile.indexRate
+                    updateIndexLabel()
                     refreshStatus()
                     refreshModels()
                     note(getString(R.string.model_active, name))
@@ -404,6 +431,12 @@ class MainActivity : AppCompatActivity() {
                 busy(false)
             }
         }
+    }
+
+    private fun updateIndexLabel() {
+        val state = if (currentIndex != null) "aktif" else "tidak dipakai"
+        findViewById<TextView>(R.id.tvIndex).text =
+            "Index (opsional): $state, rate %.2f".format(engine.indexRate)
     }
 
     private fun refreshModels() {
@@ -440,7 +473,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.model_cancel, null)
             .setPositiveButton(R.string.model_delete) { _, _ ->
                 worker.execute {
-                    store.delete(name, current.toList())
+                    store.delete(name, current.toList() + currentIndex)
                     runOnUiThread { refreshModels() }
                 }
             }
@@ -575,7 +608,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     loader(temp)
                     check(temp.renameTo(dest)) { "Gagal menyimpan $name" }
-                    current[slot] = dest
+                    if (slot < 0) currentIndex = dest else current[slot] = dest
+                    // Model RVC baru: index lama belum tentu cocok.
+                    if (slot == 0) { engine.clearIndex(); currentIndex = null }
+                    runOnUiThread { updateIndexLabel() }
                 } finally {
                     temp.delete()
                 }

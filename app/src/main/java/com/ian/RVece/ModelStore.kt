@@ -9,7 +9,7 @@ import java.security.MessageDigest
  * dipakai bersama dan tidak disalin ulang untuk setiap model.
  */
 class ModelStore(context: Context) {
-    class Profile(val files: List<File>, val sampleRate: String)
+    class Profile(val files: List<File>, val sampleRate: String, val index: File?, val indexRate: Float)
 
     private val dir = File(context.filesDir, "library").apply { mkdirs() }
     private val prefs = context.getSharedPreferences("models", Context.MODE_PRIVATE)
@@ -23,21 +23,24 @@ class ModelStore(context: Context) {
 
     fun get(name: String): Profile? {
         val p = prefs.getString(name, null)?.split("|") ?: return null
-        return Profile(p.take(3).map { File(dir, it) }, p[3])
+        val index = p.getOrNull(4)?.takeIf { it.isNotEmpty() }?.let { File(dir, it) }
+        return Profile(p.take(3).map { File(dir, it) }, p[3], index, p.getOrNull(5)?.toFloatOrNull() ?: 0.5f)
     }
 
     /** Memindahkan berkas ke pustaka (jika belum di sana), lalu mencatat model. */
-    fun save(name: String, files: List<File>, sampleRate: String): List<File> {
+    fun save(name: String, files: List<File>, sampleRate: String, index: File?, rate: Float): Profile {
         val stored = files.map { keep(it) }
-        prefs.edit().putString(name, stored.joinToString("|") { it.name } + "|" + sampleRate).apply()
+        val storedIndex = index?.let { keep(it) }
+        val names = stored.map { it.name } + sampleRate + (storedIndex?.name ?: "") + rate.toString()
+        prefs.edit().putString(name, names.joinToString("|")).apply()
         lastUsed = name
-        return stored
+        return Profile(stored, sampleRate, storedIndex, rate)
     }
 
     fun delete(name: String, inUse: List<File?>) {
         prefs.edit().remove(name).apply()
         if (lastUsed == name) lastUsed = null
-        val used = names().flatMap { get(it)!!.files } + inUse.filterNotNull()
+        val used = names().flatMap { val p = get(it)!!; p.files + listOfNotNull(p.index) } + inUse.filterNotNull()
         dir.listFiles()?.filter { it !in used }?.forEach { it.delete() }
     }
 
@@ -52,7 +55,7 @@ class ModelStore(context: Context) {
                 md.update(buf, 0, n)
             }
         }
-        val dest = File(dir, md.digest().joinToString("") { "%02x".format(it) } + ".onnx")
+        val dest = File(dir, md.digest().joinToString("") { "%02x".format(it) } + "." + file.extension)
         if (dest.exists()) file.delete() else check(file.renameTo(dest)) { "Gagal memindahkan ${file.name}" }
         return dest
     }

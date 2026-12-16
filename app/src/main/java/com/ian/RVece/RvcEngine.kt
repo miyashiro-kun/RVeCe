@@ -32,6 +32,26 @@ class RvcEngine {
     val hasHubert: Boolean get() = hubert != null
     val hasRmvpe: Boolean get() = rmvpe != null
 
+    private var index: FeatureIndex? = null
+    private var retrievedFor: Analysis? = null
+    private var retrieved: Array<FloatArray>? = null
+    @Volatile var indexRate = 0.5f
+
+    fun loadIndex(f: File) { index = FeatureIndex(f); retrievedFor = null }
+    fun clearIndex() { index = null; retrievedFor = null; retrieved = null }
+
+    /** Campur fitur HuBERT dengan fitur termirip dari index. Hasil pencarian disimpan per audio. */
+    private fun applyIndex(a: Analysis): Array<FloatArray> {
+        val idx = index ?: return a.feats
+        val rate = indexRate
+        if (rate <= 0f) return a.feats
+        if (retrievedFor !== a) { retrieved = idx.retrieve(a.feats); retrievedFor = a }
+        val found = retrieved!!
+        return Array(a.feats.size) { i ->
+            FloatArray(idx.dim) { j -> found[i][j] * rate + a.feats[i][j] * (1f - rate) }
+        }
+    }
+
     private fun open(file: File): OrtSession {
         return OrtSession.SessionOptions().use { opts ->
             // Sisakan inti CPU untuk layar dan keyboard.
@@ -140,8 +160,8 @@ class RvcEngine {
     /** @param f0 pitch in Hz per 10 ms frame (0 = unvoiced); may be edited by the user. */
     fun synthesize(a: Analysis, f0: FloatArray, pitchShift: Int): FloatArray {
         val synth = synth ?: error("RVC model not loaded")
-        val feats = a.feats
-        require(feats.isNotEmpty()) { "No features" }
+        require(a.feats.isNotEmpty()) { "No features" }
+        val feats = applyIndex(a)
         val dim = feats[0].size
 
         val pLen = min(feats.size * 2, f0.size)
