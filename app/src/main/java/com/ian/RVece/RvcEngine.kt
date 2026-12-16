@@ -8,6 +8,8 @@ import java.io.File
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.util.Random
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -207,8 +209,10 @@ class RvcEngine {
      *  1) nilai di luar jangkauan suara dibuang;
      *  2) kesalahan oktaf (tepat 2x / 0,5x nada sekitarnya) yang berlangsung <= 300 ms dilipat balik;
      *  3) lonjakan pendek (<= 80 ms) yang jauh dari nada sekitarnya diinterpolasi;
-     *  4) segmen bersuara < 60 ms (biasanya napas/derau) dibuang;
-     *  5) median 5 frame menghaluskan sisa getaran.
+     *  4) celah tak-bersuara <= 40 ms di antara dua bagian bersuara (pitch hilang sesaat karena ambang
+     *     RMVPE) ditambal dengan interpolasi, lalu segmen bersuara < 60 ms dibuang;
+     *  5) frame yang menyimpang > 120 cent dari median 7 frame di sekitarnya diganti median itu. Frame
+     *     lain TIDAK disentuh: getaran halus (jitter/vibrato) harus utuh, kalau dihaluskan suara jadi robotik.
      * Nada yang memang berpindah jauh dan bertahan lama tidak disentuh.
      */
     private fun cleanF0(raw: FloatArray): FloatArray {
@@ -273,7 +277,27 @@ class RvcEngine {
             i = j
         }
 
-        // 4) segmen bersuara terlalu pendek
+        // 4a) celah tak-bersuara pendek di antara dua bagian bersuara: tambal (pitch tidak boleh
+        //     putus-nyambung tiap beberapa frame, itu terdengar sebagai bunyi kresek/robot)
+        i = 0
+        while (i < n) {
+            if (f[i] > 0f) { i++; continue }
+            var j = i
+            while (j < n && f[j] <= 0f) j++
+            if (i > 0 && j < n && j - i <= GAP_FILL_MAX) {
+                val l = f[i - 1]
+                val r = f[j]
+                if (r / l in 0.79f..1.26f) {            // kedua sisi beda <= ~4 semiton
+                    for (k in i until j) {
+                        val t = (k - i + 1).toFloat() / (j - i + 1)
+                        f[k] = exp(ln(l) * (1 - t) + ln(r) * t)
+                    }
+                }
+            }
+            i = j
+        }
+
+        // 4b) segmen bersuara terlalu pendek
         i = 0
         while (i < n) {
             if (f[i] <= 0f) { i++; continue }
@@ -283,13 +307,33 @@ class RvcEngine {
             i = j
         }
 
-        // 5) median 5 frame
+        // 5) buang hanya frame yang melenceng jauh; jangan menghaluskan sisanya
         val out = f.copyOf()
-        for (k in 0 until n) if (f[k] > 0f) {
-            val m = voicedMedian(f, k, 2)
-            if (m > 0f) out[k] = m
+        i = 0
+        while (i < n) {
+            if (f[i] <= 0f) { i++; continue }
+            var j = i
+            while (j < n && f[j] > 0f) j++
+            despikeRun(f, out, i, j)
+            i = j
         }
         return out
+    }
+
+    /** Di dalam satu segmen bersuara [s, e): frame yang jauh dari median sekitarnya diganti; sisanya tetap. */
+    private fun despikeRun(f: FloatArray, out: FloatArray, s: Int, e: Int) {
+        val len = e - s
+        val lg = FloatArray(len) { ln(f[s + it]) }
+        val win = FloatArray(2 * MED_R + 1)
+        for (k in 0 until len) {
+            val a = max(0, k - MED_R)
+            val b = min(len - 1, k + MED_R)
+            val m = b - a + 1
+            System.arraycopy(lg, a, win, 0, m)
+            java.util.Arrays.sort(win, 0, m)
+            val med = win[m / 2]
+            if (abs(lg[k] - med) > DESPIKE_LN) out[s + k] = exp(med)
+        }
     }
 
     /** @param f0 pitch in Hz per 10 ms frame (0 = unvoiced); may be edited by the user. */
@@ -407,5 +451,9 @@ class RvcEngine {
         const val F0_MAX = 1100f
         const val OCTAVE_FIX_MAX = 30
         const val MIN_VOICED = 6
+        const val GAP_FILL_MAX = 4
+        const val MED_R = 3
+        /** 120 cent dalam satuan ln (cent * ln2 / 1200). */
+        const val DESPIKE_LN = 0.0693f
     }
 }
