@@ -71,17 +71,55 @@ object AudioUtils {
         file.writeBytes(bb.array())
     }
 
+    private fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+
+    /**
+     * Resampler windowed-sinc (polyphase). Saat menurunkan sample rate (mis. 44,1/48 kHz -> 16 kHz)
+     * frekuensi di atas Nyquist baru dibuang dulu, sehingga tidak terlipat (aliasing) ke band suara
+     * dan tidak mengacaukan HuBERT / RMVPE.
+     */
     fun resample(input: FloatArray, from: Int, to: Int): FloatArray {
         if (from == to || input.isEmpty()) return input
         val outLen = (input.size.toLong() * to / from).toInt()
         val out = FloatArray(outLen)
-        val ratio = from.toDouble() / to
+        val g = gcd(from, to)
+        val inStep = (from / g).toLong()
+        val phases = to / g
+        // cutoff dalam siklus per sampel input; sedikit di bawah Nyquist terendah
+        val fc = if (to < from) 0.5 * to / from * 0.94 else 0.5 * 0.94
+        val zeros = 14.0
+        val half = Math.ceil(zeros / (2.0 * fc)).toInt()
+        val taps = 2 * half
+        val table = Array(phases) { ph ->
+            val frac = ph.toDouble() / phases
+            val w = DoubleArray(taps)
+            var sum = 0.0
+            for (k in 0 until taps) {
+                val x = (k - half + 1) - frac            // jarak sampel input ke posisi output
+                val a = 2.0 * fc * x
+                val sinc = if (Math.abs(a) < 1e-9) 1.0 else Math.sin(Math.PI * a) / (Math.PI * a)
+                val win = if (Math.abs(x) >= half) 0.0 else 0.5 + 0.5 * Math.cos(Math.PI * x / half)
+                w[k] = 2.0 * fc * sinc * win
+                sum += w[k]
+            }
+            FloatArray(taps) { (w[it] / sum).toFloat() }   // gain DC = 1
+        }
+        val n = input.size
         for (i in 0 until outLen) {
-            val p = i * ratio
-            val i0 = p.toInt()
-            val i1 = min(i0 + 1, input.size - 1)
-            val f = (p - i0).toFloat()
-            out[i] = input[min(i0, input.size - 1)] * (1 - f) + input[i1] * f
+            val pos = i.toLong() * inStep
+            val base = (pos / phases).toInt()
+            val kernel = table[(pos % phases).toInt()]
+            val first = base - half + 1
+            var acc = 0f
+            if (first >= 0 && first + taps <= n) {
+                for (k in 0 until taps) acc += input[first + k] * kernel[k]
+            } else {
+                for (k in 0 until taps) {
+                    val idx = first + k
+                    if (idx in 0 until n) acc += input[idx] * kernel[k]
+                }
+            }
+            out[i] = acc
         }
         return out
     }

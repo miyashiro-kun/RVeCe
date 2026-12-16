@@ -82,7 +82,10 @@ class RvcEngine {
      */
     fun analyze(audio16k: FloatArray, onChunk: (Int, Int) -> Unit = { _, _ -> }): Analysis {
         val n = audio16k.size
-        if (n <= SINGLE_PASS) return analyzeChunk(audio16k)
+        if (n <= SINGLE_PASS) {
+            val a = analyzeChunk(audio16k)
+            return Analysis(a.feats, cleanF0(a.f0))
+        }
         val parts = (n + CHUNK - 1) / CHUNK
         val feats = ArrayList<FloatArray>()
         val f0 = ArrayList<FloatArray>()
@@ -106,7 +109,7 @@ class RvcEngine {
         val allF0 = FloatArray(f0.sumOf { it.size })
         var p = 0
         for (c in f0) { System.arraycopy(c, 0, allF0, p, c.size); p += c.size }
-        return Analysis(feats.toTypedArray(), allF0)
+        return Analysis(feats.toTypedArray(), cleanF0(allF0))
     }
 
     private fun analyzeChunk(audio16k: FloatArray): Analysis {
@@ -191,6 +194,67 @@ class RvcEngine {
         return out
     }
 
+    /**
+     * Merapikan kurva f0 dari RMVPE: membuang nilai di luar jangkauan suara, memperbaiki lonjakan
+     * pendek (kesalahan oktaf / frame liar) dan menghaluskan dengan median. Nada yang memang
+     * berpindah jauh dan bertahan lama tidak disentuh.
+     */
+    private fun cleanF0(raw: FloatArray): FloatArray {
+        val n = raw.size
+        if (n == 0) return raw
+        val f = FloatArray(n) { val v = raw[it]; if (v in F0_MIN..F0_MAX) v else 0f }
+
+        fun voicedMedian(a: FloatArray, c: Int, r: Int): Float {
+            val v = ArrayList<Float>()
+            for (k in max(0, c - r)..min(n - 1, c + r)) if (a[k] > 0f) v.add(a[k])
+            if (v.size < 3) return 0f
+            v.sort()
+            return v[v.size / 2]
+        }
+
+        // 1) tandai frame yang jauh dari nada sekitarnya (> ~5 semiton)
+        val bad = BooleanArray(n)
+        for (i in 0 until n) {
+            if (f[i] <= 0f) continue
+            val m = voicedMedian(f, i, 25)
+            if (m > 0f) { val r = f[i] / m; bad[i] = r > 1.35f || r < 0.74f }
+        }
+        // 2) lonjakan pendek (<= 80 ms) diinterpolasi dari tetangga yang baik; yang panjang dianggap nada asli
+        var i = 0
+        while (i < n) {
+            if (!bad[i]) { i++; continue }
+            var j = i
+            while (j < n && bad[j]) j++
+            if (j - i <= 8) {
+                val l = if (i > 0) f[i - 1] else 0f
+                val r = if (j < n) f[j] else 0f
+                for (k in i until j) {
+                    f[k] = if (l > 0f && r > 0f) {
+                        val t = (k - i + 1).toFloat() / (j - i + 1)
+                        Math.exp(ln(l.toDouble()) * (1 - t) + ln(r.toDouble()) * t).toFloat()
+                    } else 0f
+                }
+            }
+            i = j
+        }
+        // 3) buang segmen bersuara yang terlalu pendek (< 3 frame)
+        i = 0
+        while (i < n) {
+            if (f[i] <= 0f) { i++; continue }
+            var j = i
+            while (j < n && f[j] > 0f) j++
+            if (j - i < 3) for (k in i until j) f[k] = 0f
+            i = j
+        }
+        // 4) median 5 frame pada frame bersuara
+        val out = f.copyOf()
+        for (k in 0 until n) if (f[k] > 0f) {
+            val m = voicedMedian(f, k, 2)
+            if (m > 0f) out[k] = m
+        }
+        return out
+    }
+
     /** @param f0 pitch in Hz per 10 ms frame (0 = unvoiced); may be edited by the user. */
     fun synthesize(
         a: Analysis, f0: FloatArray, pitchShift: Int, onChunk: (Int, Int) -> Unit = { _, _ -> }
@@ -251,7 +315,7 @@ class RvcEngine {
 
         val rnd = FloatArray(192 * pLen)
         val rng = Random()
-        for (i in rnd.indices) rnd[i] = rng.nextGaussian().toFloat()
+        for (i in rnd.indices) rnd[i] = rng.nextGaussian().toFloat() * 0.66666f
 
         val inputs = HashMap<String, OnnxTensor>()
         try {
@@ -302,5 +366,7 @@ class RvcEngine {
         /** Dalam frame 10 ms; keduanya genap agar tetap sejajar dengan fitur (2 frame per fitur). */
         const val SYN_CHUNK = 1500
         const val SYN_CTX = 50
+        const val F0_MIN = 50f
+        const val F0_MAX = 1100f
     }
 }
