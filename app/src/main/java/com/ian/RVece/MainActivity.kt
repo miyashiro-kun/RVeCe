@@ -333,6 +333,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Titik dijadikan jeda (koma) agar tidak dibaca "dot". Angka seperti 3.5 atau 1.000 tetap. */
+    private fun toSpoken(text: String): String = text
+        .replace(Regex("""(?<!\d)\.+|\.+(?!\d)"""), ", ")
+        .replace(Regex("""([!?,;:])\s*,"""), "$1")
+        .replace(Regex("""[ \t]+"""), " ")
+        .trim(' ', ',', '\n')
+
     /** Melebarkan atau meratakan naik-turun nada di sekitar nada tengahnya. */
     private fun shapePitch(f0: FloatArray, range: Float): FloatArray {
         val voiced = f0.filter { it > 0f }.sorted()
@@ -659,7 +666,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
-        tts?.synthesizeToFile(text, Bundle(), ttsFile, "rvc_tts")
+        tts?.synthesizeToFile(toSpoken(text), Bundle(), ttsFile, "rvc_tts")
     }
 
     // ----------------------------------------------------------- conversion
