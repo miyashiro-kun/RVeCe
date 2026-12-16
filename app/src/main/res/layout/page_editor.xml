@@ -105,109 +105,185 @@
                 app:icon="@drawable/ic_play" />
         </LinearLayout>
 
-        <TextView
-            style="@style/Text.Section"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/nav_editor" />
-
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/chipGroupMode"
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Card.Rvc"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:selectionRequired="true"
-            app:singleSelection="true">
+            android:layout_marginTop="16dp">
 
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipScroll"
-                        style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true"
-                        android:text="@string/mode_scroll" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipDraw"
-                        style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/mode_draw" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipErase"
-                        style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/mode_erase" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipSelect"
-                        style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/mode_select" />
-        </com.google.android.material.chip.ChipGroup>
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
 
-        <com.google.android.material.chip.ChipGroup
+                <TextView
+                    style="@style/Text.Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/editor_mode" />
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/chipGroupMode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    app:checkedButton="@+id/chipScroll"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/chipScroll"
+                style="@style/Button.Mode"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/mode_scroll"
+                app:icon="@drawable/ic_pan" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/chipDraw"
+                style="@style/Button.Mode"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/mode_draw"
+                app:icon="@drawable/ic_draw" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/chipErase"
+                style="@style/Button.Mode"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/mode_erase"
+                app:icon="@drawable/ic_erase" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/chipSelect"
+                style="@style/Button.Mode"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/mode_select"
+                app:icon="@drawable/ic_select" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                <TextView
+                    style="@style/Text.Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:text="@string/editor_tools" />
+
+                <TextView
+                    style="@style/Text.Caption"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/editor_tools_hint" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSmooth"
+                style="@style/Button.Tool"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:text="@string/tool_smooth"
+                app:icon="@drawable/ic_smooth" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSnap"
+                style="@style/Button.Tool"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:text="@string/tool_snap"
+                app:icon="@drawable/ic_snap" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnFlat"
+                style="@style/Button.Tool"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/tool_flat"
+                app:icon="@drawable/ic_flat" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUp"
+                style="@style/Button.Tool"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:text="@string/tool_up"
+                app:icon="@drawable/ic_up" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDown"
+                style="@style/Button.Tool"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:text="@string/tool_down"
+                app:icon="@drawable/ic_down" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnClearSel"
+                style="@style/Button.Tool"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/tool_clear_sel"
+                app:icon="@drawable/ic_clear" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp">
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
 
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/btnSmooth"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/tool_smooth" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/btnSnap"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/tool_snap" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/btnFlat"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/tool_flat" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/btnUp"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/tool_up" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/btnDown"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/tool_down" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/btnClearSel"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/tool_clear_sel" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/btnUndo"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/tool_undo" />
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/btnReset"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/tool_reset" />
-        </com.google.android.material.chip.ChipGroup>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUndo"
+                style="@style/Button.Action"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:text="@string/tool_undo"
+                app:icon="@drawable/ic_undo" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnReset"
+                style="@style/Button.Action"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/tool_reset"
+                app:icon="@drawable/ic_reset" />
+        </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnRender"
             style="@style/Button.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="12dp"
             android:text="@string/render_again"
+            app:cornerRadius="16dp"
             app:icon="@drawable/ic_refresh" />
     </LinearLayout>
 </ScrollView>
