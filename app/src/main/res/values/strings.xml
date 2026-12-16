@@ -84,4 +84,7 @@
     <string name="model_need_name">Isi nama model dulu</string>
     <string name="model_saved">Model “%s” tersimpan</string>
     <string name="model_active">Model “%s” dipakai</string>
+    <string name="msg_tts_no_indonesian">Suara Bahasa Indonesia belum terpasang. Unduh di Setelan HP, bagian Text-to-speech.</string>
+    <string name="tts_accent">Logat</string>
+    <string name="tts_expression">Ekspresi</string>
 </resources>

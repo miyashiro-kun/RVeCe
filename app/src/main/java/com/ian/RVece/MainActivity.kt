@@ -33,10 +33,12 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.slider.Slider
 import com.google.android.material.snackbar.Snackbar
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 class MainActivity : AppCompatActivity() {
@@ -147,9 +149,13 @@ class MainActivity : AppCompatActivity() {
         setupEditor()
         setupPlayer()
         setupModels()
+        setupExpressions()
         setupOrientation()
 
-        tts = TextToSpeech(this) { status -> ttsReady = status == TextToSpeech.SUCCESS }
+        tts = TextToSpeech(this) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+            if (ttsReady) setupAccents()
+        }
         updatePitchLabels()
         refreshStatus()
     }
@@ -276,6 +282,69 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnSave).setOnClickListener {
             if (outFile.exists()) saveResult.launch("rvc_voice.wav") else note(getString(R.string.msg_nothing))
         }
+    }
+
+    /** Ekspresi ditiru lewat tempo, tinggi suara TTS, dan lebar naik-turun nada. */
+    private class Expression(val label: String, val rate: Float, val pitch: Float, val range: Float)
+
+    private val expressions = listOf(
+        Expression("Netral", 1.0f, 1.0f, 1.0f),
+        Expression("Ceria", 1.1f, 1.15f, 1.35f),
+        Expression("Sedih", 0.82f, 0.9f, 0.65f),
+        Expression("Tegas", 1.12f, 0.92f, 1.2f),
+        Expression("Tenang", 0.9f, 0.97f, 0.8f),
+        Expression("Antusias", 1.2f, 1.1f, 1.5f)
+    )
+    private var expression = expressions[0]
+    private var accent = Locale("id", "ID")
+
+    private fun setupExpressions() {
+        val group = findViewById<ChipGroup>(R.id.groupExpression)
+        expressions.forEach { e -> addChoice(group, e.label, e === expression) { expression = e } }
+    }
+
+    /** Hanya logat yang didukung mesin TTS di HP ini yang ditampilkan. */
+    private fun setupAccents() {
+        val engineTts = tts ?: return
+        val prefs = getPreferences(MODE_PRIVATE)
+        val all = listOf(
+            "Indonesia" to "id-ID", "Jawa" to "jv-ID", "Sunda" to "su-ID", "Melayu" to "ms-MY",
+            "Inggris (AS)" to "en-US", "Inggris (UK)" to "en-GB", "Inggris (India)" to "en-IN",
+            "Jepang" to "ja-JP", "Korea" to "ko-KR", "Mandarin" to "zh-CN", "Arab" to "ar-XA",
+            "Spanyol" to "es-ES", "Prancis" to "fr-FR", "Jerman" to "de-DE"
+        )
+        val available = all.filter {
+            engineTts.isLanguageAvailable(Locale.forLanguageTag(it.second)) >= TextToSpeech.LANG_AVAILABLE
+        }
+        if (available.none { it.second == "id-ID" }) note(getString(R.string.msg_tts_no_indonesian))
+        val saved = prefs.getString("accent", "id-ID")
+        val selected = available.firstOrNull { it.second == saved } ?: available.firstOrNull() ?: return
+        accent = Locale.forLanguageTag(selected.second)
+        val group = findViewById<ChipGroup>(R.id.groupAccent)
+        group.removeAllViews()
+        available.forEach { (label, tag) ->
+            addChoice(group, label, tag == selected.second) {
+                accent = Locale.forLanguageTag(tag)
+                prefs.edit().putString("accent", tag).apply()
+            }
+        }
+    }
+
+    private fun addChoice(group: ChipGroup, label: String, checked: Boolean, onPick: () -> Unit) {
+        val chip = layoutInflater.inflate(R.layout.chip_choice, group, false) as Chip
+        chip.id = View.generateViewId()
+        chip.text = label
+        chip.setOnClickListener { onPick() }
+        group.addView(chip)
+        if (checked) group.check(chip.id)
+    }
+
+    /** Melebarkan atau meratakan naik-turun nada di sekitar nada tengahnya. */
+    private fun shapePitch(f0: FloatArray, range: Float): FloatArray {
+        val voiced = f0.filter { it > 0f }.sorted()
+        if (range == 1f || voiced.isEmpty()) return f0
+        val median = voiced[voiced.size / 2]
+        return FloatArray(f0.size) { if (f0[it] > 0f) median * (f0[it] / median).pow(range) else 0f }
     }
 
     // ------------------------------------------------------------- models
@@ -572,6 +641,10 @@ class MainActivity : AppCompatActivity() {
         note(getString(R.string.msg_tts_gen))
         busy(true)
         val ttsFile = File(cacheDir, "tts.wav")
+        val style = expression
+        tts?.setLanguage(accent)
+        tts?.setSpeechRate(style.rate)
+        tts?.setPitch(style.pitch)
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
             @Deprecated("Deprecated in Java")
@@ -583,7 +656,7 @@ class MainActivity : AppCompatActivity() {
                 worker.execute {
                     try {
                         val pcm = AudioUtils.readWav(ttsFile)
-                        process(AudioUtils.resample(pcm.samples, pcm.sampleRate, 16000))
+                        process(AudioUtils.resample(pcm.samples, pcm.sampleRate, 16000), style.range)
                     } catch (e: Throwable) {
                         runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
                     } finally {
@@ -598,7 +671,7 @@ class MainActivity : AppCompatActivity() {
     // ----------------------------------------------------------- conversion
 
     /** Analyses 16 kHz mono audio, loads its pitch into the editor, renders and plays. */
-    private fun process(audio16k: FloatArray) {
+    private fun process(audio16k: FloatArray, range: Float = 1f) {
         if (!engine.ready) {
             runOnUiThread { requireModels() }
             return
@@ -613,8 +686,9 @@ class MainActivity : AppCompatActivity() {
             try {
                 val a = engine.analyze(audio16k)
                 lastAnalysis = a
-                runOnUiThread { editor.setCurve(a.f0) }
-                render(a, a.f0)
+                val curve = shapePitch(a.f0, range)
+                runOnUiThread { editor.setCurve(curve) }
+                render(a, curve)
             } catch (e: Throwable) {
                 runOnUiThread { note(getString(R.string.msg_error, e.message ?: "")) }
             } finally {
