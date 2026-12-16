@@ -31,6 +31,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.slider.Slider
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.snackbar.Snackbar
 import java.io.File
 import java.util.Locale
@@ -299,8 +300,10 @@ class MainActivity : AppCompatActivity() {
     private var accent = Locale("id", "ID")
 
     private fun setupExpressions() {
-        val group = findViewById<ChipGroup>(R.id.groupExpression)
-        expressions.forEach { e -> addChoice(group, e.label, e === expression) { expression = e } }
+        val menu = findViewById<MaterialAutoCompleteTextView>(R.id.ddExpression)
+        menu.setSimpleItems(expressions.map { it.label }.toTypedArray())
+        menu.setText(expression.label, false)
+        menu.setOnItemClickListener { _, _, index, _ -> expression = expressions[index] }
     }
 
     /** Hanya logat yang didukung mesin TTS di HP ini yang ditampilkan. */
@@ -320,23 +323,14 @@ class MainActivity : AppCompatActivity() {
         val saved = prefs.getString("accent", "id-ID")
         val selected = available.firstOrNull { it.second == saved } ?: available.firstOrNull() ?: return
         accent = Locale.forLanguageTag(selected.second)
-        val group = findViewById<ChipGroup>(R.id.groupAccent)
-        group.removeAllViews()
-        available.forEach { (label, tag) ->
-            addChoice(group, label, tag == selected.second) {
-                accent = Locale.forLanguageTag(tag)
-                prefs.edit().putString("accent", tag).apply()
-            }
+        val menu = findViewById<MaterialAutoCompleteTextView>(R.id.ddAccent)
+        menu.setSimpleItems(available.map { it.first }.toTypedArray())
+        menu.setText(selected.first, false)
+        menu.setOnItemClickListener { _, _, index, _ ->
+            val tag = available[index].second
+            accent = Locale.forLanguageTag(tag)
+            prefs.edit().putString("accent", tag).apply()
         }
-    }
-
-    private fun addChoice(group: ChipGroup, label: String, checked: Boolean, onPick: () -> Unit) {
-        val chip = layoutInflater.inflate(R.layout.chip_choice, group, false) as Chip
-        chip.id = View.generateViewId()
-        chip.text = label
-        chip.setOnClickListener { onPick() }
-        group.addView(chip)
-        if (checked) group.check(chip.id)
     }
 
     /** Melebarkan atau meratakan naik-turun nada di sekitar nada tengahnya. */
