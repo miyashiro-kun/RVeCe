@@ -35,9 +35,16 @@
     <string name="rec_limit">Tanpa batas durasi</string>
     <string name="rec_pick">Pilih file WAV</string>
     <string name="editor_title">Editor Pitch</string>
-    <string name="editor_sub">Geser penanda di penggaris waktu untuk mendengarkan, lalu gambar ulang nadanya dan render ulang.</string>
+    <string name="editor_sub">Geser penanda di penggaris waktu untuk mendengarkan, lalu gambar ulang nadanya dan render ulang. Cubit dengan dua jari untuk zoom.</string>
     <string name="legend_orig">Asli</string>
     <string name="legend_edit">Hasil edit</string>
+    <string name="zoom_time">Waktu</string>
+    <string name="zoom_pitch">Nada</string>
+    <string name="cd_zoom_time_in">Perlebar waktu</string>
+    <string name="cd_zoom_time_out">Persempit waktu</string>
+    <string name="cd_zoom_pitch_in">Perbesar jarak antar nada</string>
+    <string name="cd_zoom_pitch_out">Perkecil jarak antar nada</string>
+    <string name="cd_fit_pitch">Sesuaikan tinggi dengan nada</string>
     <string name="editor_mode">Mode</string>
     <string name="editor_tools">Alat</string>
     <string name="editor_tools_hint">Berlaku untuk bagian yang dipilih, atau seluruh klip bila tidak ada seleksi.</string>
