@@ -376,6 +376,11 @@ class MainActivity : AppCompatActivity() {
                 else -> PitchEditorView.Mode.SCROLL
             }
         }
+        findViewById<View>(R.id.btnZoomTimeIn).setOnClickListener { editor.zoomTimeBy(1.5f) }
+        findViewById<View>(R.id.btnZoomTimeOut).setOnClickListener { editor.zoomTimeBy(1f / 1.5f) }
+        findViewById<View>(R.id.btnZoomPitchIn).setOnClickListener { editor.zoomPitchBy(1.4f) }
+        findViewById<View>(R.id.btnZoomPitchOut).setOnClickListener { editor.zoomPitchBy(1f / 1.4f) }
+        findViewById<View>(R.id.btnFitPitch).setOnClickListener { editor.fitPitch() }
         findViewById<View>(R.id.btnSmooth).setOnClickListener { editor.applySmooth() }
         findViewById<View>(R.id.btnSnap).setOnClickListener { editor.applySnap() }
         findViewById<View>(R.id.btnFlat).setOnClickListener { editor.applyFlatten() }
@@ -667,7 +672,7 @@ class MainActivity : AppCompatActivity() {
             SplitPage(page(R.id.pageHome), left = setOf(0, 1, 2)),
             SplitPage(page(R.id.pageTts), left = setOf(0, 1, 2)),
             SplitPage(page(R.id.pageRecord), left = setOf(0, 1, 2)),
-            SplitPage(page(R.id.pageEditor), left = setOf(2, 3), leftWeight = 1.6f, fill = 2),
+            SplitPage(page(R.id.pageEditor), left = setOf(2, 3, 4), leftWeight = 1.6f, fill = 2),
             SplitPage(page(R.id.pageModels), left = setOf(0, 1, 2))
         )
         pages = splitPages.map { it.host }

@@ -52,7 +52,14 @@ class PitchEditorView @JvmOverloads constructor(
     private var dragY = 0f
 
     private val dp = resources.displayMetrics.density
-    private val ppf = 3f * dp          // pixels per frame
+    /** Zoom sumbu waktu (lebar) dan sumbu nada (tinggi). 1 = ukuran dasar. */
+    var zoomX = DEFAULT_ZX
+        private set
+    var zoomY = 1f
+        private set
+    private val ppf: Float get() = 3f * dp * zoomX   // pixels per frame
+    private var pendingScrollX: Int? = null
+    private var pendingScrollY: Int? = null
     private val minMidi = 36f          // C2
     private val maxMidi = 84f          // C6
 
@@ -68,6 +75,10 @@ class PitchEditorView @JvmOverloads constructor(
     private val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#D13F7B"); strokeWidth = 3f * dp; style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val blackKeyPaint = Paint().apply { color = Color.parseColor("#0C6D5BD0") }
+    private val smallText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#A9A3C0"); textSize = 9f * dp
     }
     private val selPaint = Paint().apply { color = Color.parseColor("#336D5BD0") }
     private val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -115,6 +126,7 @@ class PitchEditorView @JvmOverloads constructor(
         selStart = -1; selEnd = -1
         playheadMs = 0
         wave = FloatArray(0)
+        fitToCurve(keepTime = false)
         requestLayout()
         invalidate()
     }
@@ -161,6 +173,68 @@ class PitchEditorView @JvmOverloads constructor(
         val w = sv.width.toFloat()
         if (x >= left && x > left + w * 0.85f) sv.scrollTo((x - w * 0.2f).toInt().coerceAtLeast(0), 0)
         else if (x < left && x > left - w) sv.scrollTo((x - w * 0.2f).toInt().coerceAtLeast(0), 0)
+    }
+
+    // ---------- zoom ----------
+
+    /** Memperlebar/menyempitkan sumbu waktu di sekitar tengah layar. */
+    fun zoomTimeBy(factor: Float) = anchorZoom(zoomX * factor, zoomY, viewportW() / 2f, viewportH() / 2f)
+
+    /** Memperbesar/memperkecil jarak antar nada (sumbu tinggi) di sekitar tengah layar. */
+    fun zoomPitchBy(factor: Float) = anchorZoom(zoomX, zoomY * factor, viewportW() / 2f, viewportH() / 2f)
+
+    /** Cubit dua jari: [sx] untuk sumbu waktu, [sy] untuk sumbu nada, titik fokus dalam koordinat layar wadah. */
+    fun pinchZoom(sx: Float, sy: Float, screenX: Float, screenY: Float) =
+        anchorZoom(zoomX * sx, zoomY * sy, screenX, screenY)
+
+    /** Menyesuaikan tinggi grafik dengan jangkauan nada yang ada. */
+    fun fitPitch() = fitToCurve(keepTime = true)
+
+    private fun viewportW() = ((parent as? View)?.width ?: width).toFloat()
+    private fun viewportH() = ((parent?.parent as? View)?.height ?: height).toFloat()
+
+    private fun anchorZoom(nx: Float, ny: Float, screenX: Float, screenY: Float) {
+        if (f0.isEmpty()) return
+        val sx = pendingScrollX ?: (parent as? View)?.scrollX ?: 0
+        val sy = pendingScrollY ?: (parent?.parent as? View)?.scrollY ?: 0
+        val ox = zoomX
+        val oy = zoomY
+        zoomX = nx.coerceIn(MIN_ZX, MAX_ZX)
+        zoomY = ny.coerceIn(MIN_ZY, MAX_ZY)
+        if (zoomX == ox && zoomY == oy) return
+        // Titik di bawah jari tetap di tempatnya setelah zoom.
+        pendingScrollX = ((sx + screenX) / ox * zoomX - screenX).toInt()
+        pendingScrollY = ((sy + screenY) / oy * zoomY - screenY).toInt()
+        requestLayout()
+        invalidate()
+    }
+
+    private fun fitToCurve(keepTime: Boolean) {
+        if (f0.isEmpty()) return
+        var lo = Float.MAX_VALUE
+        var hi = -Float.MAX_VALUE
+        for (v in f0) if (v > 0f) {
+            val m = hzToMidi(v)
+            lo = min(lo, m); hi = max(hi, m)
+        }
+        if (!keepTime) { zoomX = DEFAULT_ZX; pendingScrollX = 0 }
+        if (hi < lo) {                       // tidak ada bagian bersuara
+            zoomY = 1f; pendingScrollY = 0
+        } else {
+            val span = max(hi - lo + 10f, 14f)   // sisakan ruang di atas dan bawah
+            zoomY = ((maxMidi - minMidi) / span).coerceIn(MIN_ZY, MAX_ZY)
+            val h = baseHeight() * zoomY
+            val center = (lo + hi) / 2f
+            pendingScrollY = ((maxMidi - center) / (maxMidi - minMidi) * h - baseHeight() / 2f).toInt()
+        }
+        requestLayout()
+        invalidate()
+    }
+
+    /** Tinggi layar yang tersedia untuk grafik; pada zoom 1 seluruh C2..C6 muat persis. */
+    private fun baseHeight(): Float {
+        val c = (parent?.parent as? View)?.height ?: 0
+        return if (c > 0) c.toFloat() else 320f * dp
     }
 
     fun undo() {
@@ -239,31 +313,52 @@ class PitchEditorView @JvmOverloads constructor(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val minW = resources.displayMetrics.widthPixels
         val w = max((f0.size * ppf).toInt(), minW)
-        val h = MeasureSpec.getSize(heightMeasureSpec).let { if (it > 0) it else (240 * dp).toInt() }
+        val h = (baseHeight() * zoomY).toInt().coerceAtLeast(1)
         setMeasuredDimension(w, h)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        val px = pendingScrollX
+        val py = pendingScrollY
+        if (px == null && py == null) return
+        pendingScrollX = null
+        pendingScrollY = null
+        val h = parent as? View
+        val v = parent?.parent as? View
+        if (px != null && h != null) h.scrollTo(px.coerceAtLeast(0), h.scrollY)
+        if (py != null && v != null) v.scrollTo(v.scrollX, py.coerceAtLeast(0))
     }
 
     override fun onDraw(canvas: Canvas) {
         getLocalVisibleRect(visible)
         val labelX = visible.left + 4f * dp
+        val rowH = height / (maxMidi - minMidi)
+        val detail = rowH >= 11f * dp          // cukup lega: tampilkan nama tiap nada
         for (m in minMidi.toInt()..maxMidi.toInt()) {
             val y = midiToY(m.toFloat())
-            if (m % 12 == 0) {
+            if (y < visible.top - rowH || y > visible.bottom + rowH) continue
+            val pc = m % 12
+            if (detail && (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10)) {
+                canvas.drawRect(visible.left.toFloat(), y - rowH / 2f, visible.right.toFloat(), y + rowH / 2f, blackKeyPaint)
+            }
+            if (pc == 0) {
                 canvas.drawLine(visible.left.toFloat(), y, visible.right.toFloat(), y, cPaint)
                 canvas.drawText(noteName(m), labelX, y - 3f * dp, textPaint)
             } else {
                 canvas.drawLine(visible.left.toFloat(), y, visible.right.toFloat(), y, gridPaint)
+                if (detail) canvas.drawText(noteName(m), labelX, y - 2f * dp, smallText)
             }
         }
         if (f0.isEmpty()) {
-            canvas.drawText(context.getString(R.string.editor_empty), labelX + 40f * dp, height / 2f, emptyPaint)
+            canvas.drawText(context.getString(R.string.editor_empty), labelX + 40f * dp, visible.centerY().toFloat(), emptyPaint)
             return
         }
         drawWave(canvas)
         if (selStart >= 0) {
             val a = min(selStart, selEnd) * ppf
             val b = (max(selStart, selEnd) + 1) * ppf
-            canvas.drawRect(a, 0f, b, height.toFloat(), selPaint)
+            canvas.drawRect(a, visible.top.toFloat(), b, visible.bottom.toFloat(), selPaint)
         }
         drawCurve(canvas, orig, origPaint)
         drawCurve(canvas, f0, curvePaint)
@@ -275,38 +370,48 @@ class PitchEditorView @JvmOverloads constructor(
         if (wave.isEmpty()) return
         val first = max(0, (visible.left / ppf).toInt() - 1)
         val last = min(wave.size - 1, (visible.right / ppf).toInt() + 1)
-        val maxH = height * 0.3f
+        val bottom = visible.bottom.toFloat()
+        val maxH = visible.height() * 0.3f
         for (i in first..last) {
             val h = max(dp, wave[i] * maxH)
-            canvas.drawRect(i * ppf, height - h, i * ppf + ppf * 0.7f, height.toFloat(), wavePaint)
+            canvas.drawRect(i * ppf, bottom - h, i * ppf + ppf * 0.7f, bottom, wavePaint)
         }
     }
 
-    /** Penggaris waktu di atas grafik: sentuh atau geser untuk memindahkan playhead. */
+    /** Penggaris waktu, selalu menempel di tepi atas layar: sentuh atau geser untuk memindahkan playhead. */
     private fun drawRuler(canvas: Canvas) {
         val l = visible.left.toFloat()
         val r = visible.right.toFloat()
-        canvas.drawRect(l, 0f, r, rulerH, rulerPaint)
-        canvas.drawLine(l, rulerH, r, rulerH, rulerLine)
-        val perSec = 100f * ppf
-        val firstHalf = max(0, (l / (perSec / 2f)).toInt() - 1)
-        val lastHalf = ((r / (perSec / 2f)).toInt() + 1).coerceAtMost((totalMs / 500) + 1)
-        for (k in firstHalf..lastHalf) {
-            val x = k * perSec / 2f
-            if (k % 2 == 0) {
-                canvas.drawLine(x, rulerH * 0.45f, x, rulerH, tickPaint)
-                val sec = k / 2
-                canvas.drawText("%d:%02d".format(sec / 60, sec % 60), x + 3f * dp, rulerH * 0.62f, tickText)
+        val top = visible.top.toFloat()
+        canvas.drawRect(l, top, r, top + rulerH, rulerPaint)
+        canvas.drawLine(l, top + rulerH, r, top + rulerH, rulerLine)
+        // Makin lebar zoomnya, makin rapat garis waktunya.
+        val fine = zoomX >= 3f
+        val minorMs = if (fine) 100 else 500
+        val labelMs = if (fine) 500 else 1000
+        val pxPerMs = ppf / 10f
+        val first = max(0, (l / pxPerMs / minorMs).toInt() - 1)
+        val last = min(totalMs / minorMs + 1, (r / pxPerMs / minorMs).toInt() + 1)
+        for (k in first..last) {
+            val ms = k * minorMs
+            val x = ms * pxPerMs
+            if (ms % labelMs == 0) {
+                canvas.drawLine(x, top + rulerH * 0.45f, x, top + rulerH, tickPaint)
+                val sec = ms / 1000
+                val label = if (fine) "%d:%02d.%d".format(sec / 60, sec % 60, ms % 1000 / 100)
+                else "%d:%02d".format(sec / 60, sec % 60)
+                canvas.drawText(label, x + 3f * dp, top + rulerH * 0.62f, tickText)
             } else {
-                canvas.drawLine(x, rulerH * 0.72f, x, rulerH, tickPaint)
+                canvas.drawLine(x, top + rulerH * 0.72f, x, top + rulerH, tickPaint)
             }
         }
     }
 
     private fun drawPlayhead(canvas: Canvas) {
         val x = playheadX()
-        canvas.drawLine(x, rulerH, x, height.toFloat(), headLine)
-        val cy = rulerH / 2f
+        val top = visible.top.toFloat()
+        canvas.drawLine(x, top + rulerH, x, visible.bottom.toFloat(), headLine)
+        val cy = top + rulerH / 2f
         canvas.drawCircle(x, cy, 11f * dp, headRing)
         canvas.drawCircle(x, cy, 8.5f * dp, headFill)
     }
@@ -356,9 +461,10 @@ class PitchEditorView @JvmOverloads constructor(
         override fun run() {
             if (!dragging) return
             val sv = parent as? HorizontalScrollView
+            val cv = parent?.parent as? View
+            getLocalVisibleRect(visible)
+            val zone = 56f * dp
             if (sv != null) {
-                getLocalVisibleRect(visible)
-                val zone = 56f * dp
                 val dx = when {
                     dragX < visible.left + zone -> -(visible.left + zone - dragX) / zone * 14f * dp
                     dragX > visible.right - zone -> (dragX - (visible.right - zone)) / zone * 14f * dp
@@ -374,6 +480,23 @@ class PitchEditorView @JvmOverloads constructor(
                     }
                 }
             }
+            if (cv != null) {
+                val topEdge = visible.top + rulerH
+                val dy = when {
+                    dragY < topEdge + zone -> -((topEdge + zone - dragY) / zone).coerceIn(0f, 1.5f) * 14f * dp
+                    dragY > visible.bottom - zone -> ((dragY - (visible.bottom - zone)) / zone).coerceIn(0f, 1.5f) * 14f * dp
+                    else -> 0f
+                }
+                if (dy != 0f) {
+                    val before = cv.scrollY
+                    cv.scrollBy(0, dy.toInt())
+                    val moved = cv.scrollY - before
+                    if (moved != 0) {
+                        dragY += moved
+                        handle(dragX, dragY)
+                    }
+                }
+            }
             postOnAnimation(this)
         }
     }
@@ -385,7 +508,8 @@ class PitchEditorView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN && f0.isNotEmpty() && e.y <= rulerH) {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) getLocalVisibleRect(visible)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && f0.isNotEmpty() && e.y <= visible.top + rulerH) {
             isScrubbing = true
             parent?.requestDisallowInterceptTouchEvent(true)
             scrubX = e.x
@@ -461,5 +585,13 @@ class PitchEditorView @JvmOverloads constructor(
             Mode.SCROLL -> {}
         }
         invalidate()
+    }
+
+    private companion object {
+        const val DEFAULT_ZX = 1.5f
+        const val MIN_ZX = 0.5f
+        const val MAX_ZX = 12f
+        const val MIN_ZY = 1f
+        const val MAX_ZY = 6f
     }
 }
