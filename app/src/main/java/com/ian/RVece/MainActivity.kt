@@ -95,7 +95,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ripple: View
     private lateinit var tvTimer: TextView
     private lateinit var tvRecState: TextView
-    private lateinit var waveLive: WaveformView
+    private lateinit var waveLive: FlowWaveView
+    private lateinit var btnRecStop: View
+    private lateinit var tvRecMainLabel: TextView
+    private lateinit var recDot: View
+    private var recDotAnim: android.animation.ObjectAnimator? = null
+    private var paused = false
+    private var pausedTotalMs = 0L
+    private var pauseStartMs = 0L
     private lateinit var heroWave: WaveformView
     private lateinit var editor: PitchEditorView
     private lateinit var miniPlayer: SwipeDismissCard
@@ -146,10 +153,12 @@ class MainActivity : AppCompatActivity() {
     private val timerTick = object : Runnable {
         override fun run() {
             if (!recording) return
-            val elapsed = SystemClock.elapsedRealtime() - recordStartMs
-            val s = (elapsed / 1000).toInt()
-            tvTimer.text = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
-            else "%02d:%02d".format(s / 60, s % 60)
+            if (!paused) {
+                val elapsed = SystemClock.elapsedRealtime() - recordStartMs - pausedTotalMs
+                val s = (elapsed / 1000).toInt()
+                tvTimer.text = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+                else "%02d:%02d".format(s / 60, s % 60)
+            }
             ui.postDelayed(this, 200)
         }
     }
@@ -221,6 +230,9 @@ class MainActivity : AppCompatActivity() {
         tvTimer = findViewById(R.id.tvTimer)
         tvRecState = findViewById(R.id.tvRecState)
         waveLive = findViewById(R.id.waveLive)
+        btnRecStop = findViewById(R.id.btnRecStop)
+        tvRecMainLabel = findViewById(R.id.tvRecMainLabel)
+        recDot = findViewById(R.id.recDot)
         heroWave = findViewById(R.id.heroWave)
         editor = findViewById(R.id.pitchEditor)
         miniPlayer = findViewById(R.id.miniPlayer)
@@ -281,8 +293,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupRecord() {
+        updateRecordUi()
+        btnRecStop.setOnClickListener { if (recording) stopRecording() }
         fabRecord.setOnClickListener {
-            if (recording) stopRecording()
+            if (recording) togglePause()
             else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED
             ) startRecording()
@@ -294,9 +308,9 @@ class MainActivity : AppCompatActivity() {
         recorder.onLevel = { rms ->
             val level = sqrt(rms * 8f).coerceIn(0f, 1f)
             runOnUiThread {
-                if (recording) {
+                if (recording && !paused) {
                     waveLive.pushLevel(level)
-                    ripple.animate().scaleX(1f + level * 0.7f).scaleY(1f + level * 0.7f)
+                    ripple.animate().scaleX(1f + level * 0.5f).scaleY(1f + level * 0.5f)
                         .setDuration(70).start()
                 }
             }
@@ -566,34 +580,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshHistory() {
-        val list = findViewById<LinearLayout>(R.id.historyList)
-        list.removeAllViews()
+        val stack = findViewById<HistoryStackView>(R.id.historyStack)
+        val empty = findViewById<TextView>(R.id.historyEmpty)
         val files = history.files()
-        if (files.isEmpty()) {
-            list.addView(TextView(this).apply { setText(R.string.history_empty) })
-            return
-        }
-        val outlined = com.google.android.material.R.attr.materialButtonOutlinedStyle
+        empty.visibility = if (files.isEmpty()) View.VISIBLE else View.GONE
+        stack.visibility = if (files.isEmpty()) View.GONE else View.VISIBLE
         val time = SimpleDateFormat("d MMM HH:mm", Locale("id", "ID"))
-        for (file in files) {
-            val row = LinearLayout(this)
-            val play = MaterialButton(this, null, outlined).apply {
-                isAllCaps = false
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                text = time.format(Date(file.nameWithoutExtension.toLong())) + "\n" + history.label(file)
-                setOnClickListener { playHistory(file) }
-            }
-            val remove = MaterialButton(this, null, outlined).apply {
-                setText(R.string.model_delete)
-                setOnClickListener { history.delete(file); refreshHistory() }
-            }
-            row.addView(play, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(remove, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (8 * resources.displayMetrics.density).toInt() })
-            list.addView(row)
-        }
+        stack.submit(files.map { file ->
+            HistoryStackView.Item(
+                title = time.format(Date(file.nameWithoutExtension.toLong())),
+                subtitle = history.label(file),
+                onPlay = { playHistory(file) },
+                onDelete = { history.delete(file); refreshHistory() }
+            )
+        })
     }
 
     /** Menjadikan audio lama sebagai hasil aktif, jadi bisa diputar dan disimpan. */
@@ -881,19 +881,75 @@ class MainActivity : AppCompatActivity() {
         waveLive.clear()
         recorder.start(switchHw.isChecked)
         recording = true
+        paused = false
+        pausedTotalMs = 0L
         recordStartMs = SystemClock.elapsedRealtime()
-        fabRecord.setImageResource(R.drawable.ic_stop)
-        tvRecState.text = getString(R.string.rec_active)
         tvTimer.text = "00:00"
+        updateRecordUi()
         ui.post(timerTick)
+    }
+
+    /** Jeda atau lanjutkan rekaman; waktu saat dijeda tidak dihitung dan suaranya tidak disimpan. */
+    private fun togglePause() {
+        if (!recording) return
+        paused = !paused
+        recorder.paused = paused
+        val now = SystemClock.elapsedRealtime()
+        if (paused) {
+            pauseStartMs = now
+            waveLive.clear()
+            ripple.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+        } else {
+            pausedTotalMs += now - pauseStartMs
+        }
+        updateRecordUi()
+    }
+
+    /** Menyelaraskan tombol, label, titik status, dan gelombang dengan keadaan rekaman. */
+    private fun updateRecordUi() {
+        val dotColor: Int
+        when {
+            !recording -> {
+                fabRecord.setImageResource(R.drawable.ic_mic)
+                tvRecState.setText(R.string.rec_idle)
+                tvRecMainLabel.setText(R.string.rec_label_start)
+                dotColor = ContextCompat.getColor(this, R.color.outline)
+            }
+            paused -> {
+                fabRecord.setImageResource(R.drawable.ic_mic)
+                tvRecState.setText(R.string.rec_paused)
+                tvRecMainLabel.setText(R.string.rec_label_resume)
+                dotColor = ContextCompat.getColor(this, R.color.secondary)
+            }
+            else -> {
+                fabRecord.setImageResource(R.drawable.ic_pause)
+                tvRecState.setText(R.string.rec_active)
+                tvRecMainLabel.setText(R.string.rec_label_pause)
+                dotColor = ContextCompat.getColor(this, R.color.error)
+            }
+        }
+        recDot.backgroundTintList = android.content.res.ColorStateList.valueOf(dotColor)
+        btnRecStop.isEnabled = recording
+        btnRecStop.alpha = if (recording) 1f else 0.4f
+        recDotAnim?.cancel()
+        recDot.alpha = 1f
+        if (recording && !paused) {
+            recDotAnim = android.animation.ObjectAnimator.ofFloat(recDot, View.ALPHA, 1f, 0.25f).apply {
+                duration = 700
+                repeatMode = android.animation.ValueAnimator.REVERSE
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                start()
+            }
+        }
     }
 
     private fun stopRecording() {
         if (!recording) return
         recording = false
+        paused = false
+        recorder.paused = false
         ui.removeCallbacks(timerTick)
-        fabRecord.setImageResource(R.drawable.ic_mic)
-        tvRecState.text = getString(R.string.rec_idle)
+        updateRecordUi()
         ripple.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
         val audio = recorder.stop()
         waveLive.clear()

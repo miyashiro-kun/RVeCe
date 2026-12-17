@@ -136,6 +136,9 @@ object AudioUtils {
         /** Called from the recording thread with the RMS level (0..1) of each ~64 ms block. */
         @Volatile var onLevel: ((Float) -> Unit)? = null
 
+        /** Saat true, suara tetap dibaca tetapi tidak disimpan (jeda). */
+        @Volatile var paused = false
+
         @SuppressLint("MissingPermission")
         /** @param builtInNoise nyalakan peredam noise bawaan HP bila tersedia */
         fun start(builtInNoise: Boolean = false) {
@@ -169,13 +172,14 @@ object AudioUtils {
                 } catch (_: Throwable) {}
             }
             chunks.clear()
+            paused = false
             running = true
             rec.startRecording()
             thread = Thread {
                 val buf = ShortArray(1024)
                 while (running) {
                     val n = rec.read(buf, 0, buf.size)
-                    if (n > 0) {
+                    if (n > 0 && !paused) {
                         synchronized(chunks) { chunks.add(buf.copyOf(n)) }
                         var sum = 0.0
                         for (i in 0 until n) { val v = buf[i] / 32768.0; sum += v * v }
