@@ -35,16 +35,24 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
-            <HorizontalScrollView
+            <com.ian.RVece.ZoomScrollView
                 android:layout_width="match_parent"
-                android:layout_height="280dp"
+                android:layout_height="320dp"
+                android:overScrollMode="never"
                 android:scrollbars="none">
 
-                <com.ian.RVece.PitchEditorView
-                    android:id="@+id/pitchEditor"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent" />
-            </HorizontalScrollView>
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:overScrollMode="never"
+                    android:scrollbars="none">
+
+                    <com.ian.RVece.PitchEditorView
+                        android:id="@+id/pitchEditor"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </HorizontalScrollView>
+            </com.ian.RVece.ZoomScrollView>
         </com.google.android.material.card.MaterialCardView>
 
         <LinearLayout
@@ -103,6 +111,79 @@
                 android:layout_height="44dp"
                 android:contentDescription="@string/cd_editor_play"
                 app:icon="@drawable/ic_play" />
+        </LinearLayout>
+
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/Text.Label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/zoom_time" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnZoomTimeOut"
+                style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/cd_zoom_time_out"
+                app:icon="@drawable/ic_remove"
+                app:iconSize="22dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnZoomTimeIn"
+                style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:contentDescription="@string/cd_zoom_time_in"
+                app:icon="@drawable/ic_add"
+                app:iconSize="22dp" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                style="@style/Text.Label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/zoom_pitch" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnZoomPitchOut"
+                style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/cd_zoom_pitch_out"
+                app:icon="@drawable/ic_remove"
+                app:iconSize="22dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnZoomPitchIn"
+                style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:contentDescription="@string/cd_zoom_pitch_in"
+                app:icon="@drawable/ic_add"
+                app:iconSize="22dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnFitPitch"
+                style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:contentDescription="@string/cd_fit_pitch"
+                app:icon="@drawable/ic_fit"
+                app:iconSize="22dp" />
         </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView
