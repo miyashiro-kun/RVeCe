@@ -111,7 +111,7 @@ class MainActivity : AppCompatActivity() {
     /** Rekaman mentah terakhir (16 kHz), supaya bisa diproses ulang dengan pengaturan pembersih lain. */
     @Volatile private var lastRaw: FloatArray? = null
     private lateinit var switchHw: MaterialSwitch
-    private val fxDefaults = mapOf("fx_nr" to 50f, "fx_gate" to 30f, "fx_comp" to 30f, "fx_hp" to 80f)
+    private val fxDefaults = mapOf("fx_nr" to 60f, "fx_gate" to 60f, "fx_comp" to 30f, "fx_hp" to 80f)
 
     private val outFile get() = File(getExternalFilesDir(null) ?: filesDir, "rvc_output.wav")
 

@@ -162,8 +162,8 @@ object AudioFx {
         }
 
         // 2) kurangi per frame, tumpuk dengan overlap-add (jendela akar-Hann, hop 50% = jumlah 1)
-        val alpha = 1.5f + 2.5f * strength
-        val floor = 0.35f - 0.30f * strength
+        val alpha = 1.5f + 3.0f * strength
+        val floor = 0.35f - 0.32f * strength
         val prev = FloatArray(BINS) { 1f }
         val gain = FloatArray(BINS)
         val raw = FloatArray(BINS)
@@ -194,13 +194,27 @@ object AudioFx {
 
     // -------------------------------------------------------------- noise gate
 
+    /** Level pada persentil [p] dari level per 10 ms, dalam dB. */
+    private fun percentileDb(db: FloatArray, p: Float): Float {
+        val sorted = db.filter { it > -90f }.sorted()
+        if (sorted.isEmpty()) return -90f
+        return sorted[((sorted.size - 1) * p).toInt()]
+    }
+
     /**
-     * Membisukan jeda di antara kalimat. Ambang dihitung relatif terhadap level bicara,
-     * jadi bekerja sama baik untuk mikrofon pelan maupun keras.
+     * Membisukan jeda di antara kalimat. Ambang diambil dari yang lebih tinggi antara:
+     *  - sekian dB di bawah level bicara (cocok untuk mikrofon pelan maupun keras), dan
+     *  - sedikit di atas lantai noise ruangan (15% potongan paling sunyi), supaya desis ruangan
+     *    yang jauh di bawah suara bicara pun ikut ditutup, walau slider belum penuh.
+     * Ambang tidak pernah lebih tinggi dari 16 dB di bawah level bicara, jadi suara pelan tetap aman
+     * meski rekaman nyaris tanpa jeda.
      */
     private fun gate(x: FloatArray, strength: Float) {
         val db = blockDb(x)
-        val threshold = speechDb(db) - (50f - 32f * strength)
+        val speech = speechDb(db)
+        val byOffset = speech - (50f - 32f * strength)
+        val byFloor = percentileDb(db, 0.15f) + 8f + 10f * strength
+        val threshold = min(max(byOffset, byFloor), speech - 16f)
         val floorGain = 10f.pow(-(15f + 30f * strength) / 20f)
         val hold = 6                       // 60 ms
         val n = db.size

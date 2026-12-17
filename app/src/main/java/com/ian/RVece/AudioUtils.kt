@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AudioEffect
+import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import java.io.File
 import java.nio.ByteBuffer
@@ -142,13 +143,26 @@ object AudioUtils {
             val minBuf = AudioRecord.getMinBufferSize(
                 rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
             )
-            val rec = AudioRecord(
-                MediaRecorder.AudioSource.MIC, rate,
+            // VOICE_RECOGNITION: umumnya tanpa AGC, jadi desis ruangan tidak ikut dikuatkan saat sepi.
+            // Bila HP tidak mendukungnya, pakai MIC biasa.
+            fun newRecord(source: Int) = AudioRecord(
+                source, rate,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
                 max(minBuf, rate)
             )
+            var rec = newRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                rec.release()
+                rec = newRecord(MediaRecorder.AudioSource.MIC)
+            }
             record = rec
             effects.clear()
+            // Matikan AGC bawaan bila ada: AGC menaikkan volume saat Anda diam, itulah yang membuat mic terasa terlalu sensitif.
+            if (AutomaticGainControl.isAvailable()) {
+                try {
+                    AutomaticGainControl.create(rec.audioSessionId)?.let { it.setEnabled(false); effects.add(it) }
+                } catch (_: Throwable) {}
+            }
             if (builtInNoise && NoiseSuppressor.isAvailable()) {
                 try {
                     NoiseSuppressor.create(rec.audioSessionId)?.let { it.setEnabled(true); effects.add(it) }
