@@ -33,23 +33,62 @@
         <com.google.android.material.card.MaterialCardView
             style="@style/Card.Rvc"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content">
+            android:layout_height="wrap_content"
+            app:cardCornerRadius="32dp"
+            app:cardElevation="0dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="@drawable/bg_record"
+                android:clipChildren="false"
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:paddingStart="16dp"
+                android:paddingTop="24dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="20dp">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_pill"
+                    android:backgroundTint="@color/surface_variant"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="6dp">
+
+                    <View
+                        android:id="@+id/recDot"
+                        android:layout_width="8dp"
+                        android:layout_height="8dp"
+                        android:background="@drawable/bg_dot"
+                        android:backgroundTint="@color/outline" />
+
+                    <TextView
+                        android:id="@+id/tvRecState"
+                        style="@style/Text.Caption"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/rec_idle"
+                        android:textColor="@color/on_surface"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tvTimer"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
                     android:fontFamily="sans-serif-light"
+                    android:fontFeatureSettings="tnum"
                     android:text="00:00"
                     android:textColor="@color/on_surface"
-                    android:textSize="44sp" />
+                    android:textSize="60sp" />
 
                 <TextView
                     style="@style/Text.Caption"
@@ -57,49 +96,123 @@
                     android:layout_height="wrap_content"
                     android:text="@string/rec_limit" />
 
-                <com.ian.RVece.WaveformView
+                <com.ian.RVece.FlowWaveView
                     android:id="@+id/waveLive"
                     android:layout_width="match_parent"
-                    android:layout_height="120dp"
-                    android:layout_marginTop="12dp" />
+                    android:layout_height="128dp"
+                    android:layout_marginTop="8dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:clipChildren="false"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical"
+                        android:paddingTop="28dp">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnRecStop"
+                            style="@style/Button.RecSide"
+                            android:layout_width="56dp"
+                            android:layout_height="56dp"
+                            android:contentDescription="@string/cd_rec_end"
+                            app:icon="@drawable/ic_stop"
+                            app:iconTint="@color/error" />
+
+                        <TextView
+                            style="@style/Text.Caption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/rec_label_end" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1.2"
+                        android:clipChildren="false"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
+
+                        <FrameLayout
+                            android:layout_width="112dp"
+                            android:layout_height="112dp"
+                            android:clipChildren="false">
+
+                            <View
+                                android:id="@+id/ripple"
+                                android:layout_width="96dp"
+                                android:layout_height="96dp"
+                                android:layout_gravity="center"
+                                android:background="@drawable/bg_ripple" />
+
+                            <com.google.android.material.floatingactionbutton.FloatingActionButton
+                                android:id="@+id/fabRecord"
+                                style="@style/Widget.Material3.FloatingActionButton.Large.Primary"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center"
+                                android:contentDescription="@string/cd_record"
+                                app:shapeAppearanceOverlay="@style/ShapeOverlay.Circle"
+                                app:srcCompat="@drawable/ic_mic" />
+                        </FrameLayout>
+
+                        <TextView
+                            android:id="@+id/tvRecMainLabel"
+                            style="@style/Text.Label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="@string/rec_label_start"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical"
+                        android:paddingTop="28dp">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnPick"
+                            style="@style/Button.RecSide"
+                            android:layout_width="56dp"
+                            android:layout_height="56dp"
+                            android:contentDescription="@string/cd_rec_file"
+                            app:icon="@drawable/ic_file" />
+
+                        <TextView
+                            style="@style/Text.Caption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/rec_label_file" />
+                    </LinearLayout>
+                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <FrameLayout
-            android:layout_width="match_parent"
-            android:layout_height="176dp">
-
-            <View
-                android:id="@+id/ripple"
-                android:layout_width="96dp"
-                android:layout_height="96dp"
-                android:layout_gravity="center"
-                android:background="@drawable/bg_ripple" />
-
-            <com.google.android.material.floatingactionbutton.FloatingActionButton
-                android:id="@+id/fabRecord"
-                style="@style/Widget.Material3.FloatingActionButton.Large.Primary"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:contentDescription="@string/cd_record"
-                app:shapeAppearanceOverlay="@style/ShapeOverlay.Circle"
-                app:srcCompat="@drawable/ic_mic" />
-        </FrameLayout>
-
         <TextView
-            android:id="@+id/tvRecState"
-            style="@style/Text.Caption"
-            android:layout_width="match_parent"
+            style="@style/Text.Section"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:gravity="center"
-            android:text="@string/rec_idle" />
+            android:text="@string/rec_settings" />
 
         <com.google.android.material.card.MaterialCardView
             style="@style/Card.Rvc"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp">
+            android:layout_marginTop="0dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -282,14 +395,5 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnPick"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:minHeight="52dp"
-            android:text="@string/rec_pick"
-            app:icon="@drawable/ic_file" />
     </LinearLayout>
 </ScrollView>

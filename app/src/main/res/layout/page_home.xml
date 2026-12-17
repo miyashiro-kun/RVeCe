@@ -213,6 +213,21 @@
             android:id="@+id/historyList"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:clipChildren="false"
+            android:orientation="vertical">
+
+            <com.ian.RVece.HistoryStackView
+                android:id="@+id/historyStack"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/historyEmpty"
+                style="@style/Text.Caption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/history_empty" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>
