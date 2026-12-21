@@ -16,6 +16,10 @@
     <string name="model_voice">Model suara RVC</string>
     <string name="model_hubert">ContentVec / HuBERT</string>
     <string name="model_rmvpe">RMVPE (pitch)</string>
+    <string name="f0_method">Algoritma ekstraksi nada</string>
+    <string name="f0_hint_rmvpe">Paling akurat; butuh rmvpe.onnx.</string>
+    <string name="f0_hint_yin">Cepat, tanpa model. Cocok untuk vokal bersih satu suara.</string>
+    <string name="f0_hint_ac">Tanpa model, lebih stabil lewat jalur Viterbi. Cocok untuk vokal berderau.</string>
     <string name="state_loaded">Siap dipakai</string>
     <string name="state_not_loaded">Belum dimuat</string>
     <string name="action_pick">Pilih</string>
