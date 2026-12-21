@@ -29,7 +29,15 @@ class RvcEngine {
     private var hubert: OrtSession? = null
     private var rmvpe: OrtSession? = null
 
-    val ready: Boolean get() = synth != null && hubert != null && rmvpe != null
+    /** Algoritma ekstraksi nada. Hanya RMVPE yang butuh model rmvpe.onnx. */
+    @Volatile var f0Method: F0Method = F0Method.RMVPE
+
+    /** Ambang YIN (0,05-0,3) dan ambang bersuara Autocorr (0,3-0,7). */
+    @Volatile var yinThreshold = 0.15f
+    @Volatile var acVoicing = 0.45f
+
+    val ready: Boolean get() = synth != null && hubert != null &&
+        (!f0Method.needsModel || rmvpe != null)
     val hasSynth: Boolean get() = synth != null
     val hasHubert: Boolean get() = hubert != null
     val hasRmvpe: Boolean get() = rmvpe != null
@@ -124,7 +132,6 @@ class RvcEngine {
 
     private fun analyzeChunk(audio16k: FloatArray): Analysis {
         val hubert = hubert ?: error("HuBERT model not loaded")
-        val rmvpe = rmvpe ?: error("RMVPE model not loaded")
 
         // --- ContentVec / HuBERT features (handles [1,1,N] or [1,N] input, [1,T,C] or [1,C,T] output)
         val hubName = hubert.inputNames.first()
@@ -152,9 +159,18 @@ class RvcEngine {
             }
         }
 
-        // --- RMVPE pitch (supports f0 output, or 360-bin salience output that is decoded here)
+        val f0: FloatArray = when (f0Method) {
+            F0Method.YIN -> PitchExtractors.yin(audio16k, yinThreshold)
+            F0Method.AUTOCORR -> PitchExtractors.autocorr(audio16k, acVoicing)
+            F0Method.RMVPE -> rmvpeF0(audio16k)
+        }
+        return Analysis(feats, f0)
+    }
+
+    /** RMVPE pitch (supports f0 output, or 360-bin salience output that is decoded here). */
+    private fun rmvpeF0(audio16k: FloatArray): FloatArray {
+        val rmvpe = rmvpe ?: error("RMVPE model not loaded")
         val rmvpeInputs = HashMap<String, OnnxTensor>()
-        val f0: FloatArray
         try {
             val names = rmvpe.inputNames.toList()
             rmvpeInputs[names.first()] = OnnxTensor.createTensor(
@@ -165,7 +181,7 @@ class RvcEngine {
                     rmvpeInputs[n] = OnnxTensor.createTensor(env, floatArrayOf(voicingThreshold))
                 }
             }
-            f0 = rmvpe.run(rmvpeInputs).use { r ->
+            return rmvpe.run(rmvpeInputs).use { r ->
                 val tensor = r[0] as OnnxTensor
                 val shape = tensor.info.shape
                 val raw = flatten(tensor.value)
@@ -174,7 +190,6 @@ class RvcEngine {
         } finally {
             rmvpeInputs.values.forEach { it.close() }
         }
-        return Analysis(feats, f0)
     }
 
     /** RVC-style decoding of RMVPE's [T, 360] salience map into f0 in Hz (0 = unvoiced). */

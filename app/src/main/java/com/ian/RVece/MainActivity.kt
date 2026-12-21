@@ -500,6 +500,36 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------- models
 
+    /** Pilihan algoritma ekstraksi nada; disimpan di preferensi. */
+    private fun setupF0Method() {
+        val prefs = getPreferences(MODE_PRIVATE)
+        val chips = mapOf(
+            F0Method.RMVPE to findViewById<Chip>(R.id.chipF0Rmvpe),
+            F0Method.YIN to findViewById<Chip>(R.id.chipF0Yin),
+            F0Method.AUTOCORR to findViewById<Chip>(R.id.chipF0Ac)
+        )
+        val hint = findViewById<TextView>(R.id.tvF0Hint)
+        fun apply(m: F0Method) {
+            engine.f0Method = m
+            hint.setText(when (m) {
+                F0Method.RMVPE -> R.string.f0_hint_rmvpe
+                F0Method.YIN -> R.string.f0_hint_yin
+                F0Method.AUTOCORR -> R.string.f0_hint_ac
+            })
+            refreshStatus()
+        }
+        val saved = F0Method.fromName(prefs.getString("f0_method", null))
+        chips.getValue(saved).isChecked = true
+        apply(saved)
+        chips.forEach { (m, chip) ->
+            chip.setOnCheckedChangeListener { _, on ->
+                if (!on) return@setOnCheckedChangeListener
+                prefs.edit().putString("f0_method", m.name).apply()
+                apply(m)
+            }
+        }
+    }
+
     private fun setupModels() {
         store = ModelStore(this)
         findViewById<View>(R.id.btnIndex).setOnClickListener { pickIndex.launch(arrayOf("*/*")) }
@@ -515,6 +545,7 @@ class MainActivity : AppCompatActivity() {
             updateIndexLabel()
         }
         updateIndexLabel()
+        setupF0Method()
         findViewById<View>(R.id.btnSaveModel).setOnClickListener { saveModel() }
         refreshModels()
         store.lastUsed?.let { useModel(it) }
