@@ -77,7 +77,13 @@ object PitchExtractors {
                 }
                 len = len shl 1
             }
-            if (inverse) for (i in 0 until FFT_N) { re[i] /= FFT_N; im[i] /= FFT_N }
+            if (inverse) {
+                val scale = 1.0 / FFT_N
+                for (i in 0 until FFT_N) {
+                    re[i] = re[i] * scale
+                    im[i] = im[i] * scale
+                }
+            }
         }
     }
 
