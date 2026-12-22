@@ -544,6 +544,10 @@ class MainActivity : AppCompatActivity() {
             engine.indexRate = value
             updateIndexLabel()
         }
+        findViewById<Slider>(R.id.sliderProtect).addOnChangeListener { _, value, _ ->
+            engine.protect = value
+            updateIndexLabel()
+        }
         updateIndexLabel()
         setupF0Method()
         findViewById<View>(R.id.btnSaveModel).setOnClickListener { saveModel() }
@@ -556,6 +560,7 @@ class MainActivity : AppCompatActivity() {
         if (name.isEmpty()) return note(getString(R.string.model_need_name))
         val sr = modelSr().toString()
         val rate = findViewById<Slider>(R.id.sliderIndex).value
+        val protectV = findViewById<Slider>(R.id.sliderProtect).value
         busy(true)
         worker.execute {
             try {
@@ -563,7 +568,7 @@ class MainActivity : AppCompatActivity() {
                 if (files.size < 3) {
                     runOnUiThread { note(getString(R.string.msg_need_models)) }
                 } else {
-                    val saved = store.save(name, files, sr, currentIndex, rate)
+                    val saved = store.save(name, files, sr, currentIndex, rate, protectV)
                     saved.files.forEachIndexed { i, f -> current[i] = f }
                     currentIndex = saved.index
                     runOnUiThread { refreshModels(); note(getString(R.string.model_saved, name)) }
@@ -597,6 +602,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     etSr.setText(profile.sampleRate)
                     findViewById<Slider>(R.id.sliderIndex).value = profile.indexRate
+                    findViewById<Slider>(R.id.sliderProtect).value = profile.protect.coerceIn(0f, 0.5f)
                     updateIndexLabel()
                     refreshStatus()
                     refreshModels()
@@ -653,6 +659,9 @@ class MainActivity : AppCompatActivity() {
         val state = if (currentIndex != null) "aktif" else "tidak dipakai"
         findViewById<TextView>(R.id.tvIndex).text =
             "Index (opsional): $state, rate %.2f".format(engine.indexRate)
+        findViewById<TextView>(R.id.tvProtect).text = if (engine.protect >= 0.5f)
+            "Protect (konsonan/napas): mati"
+        else "Protect (konsonan/napas): %.2f".format(engine.protect)
     }
 
     private fun refreshModels() {
@@ -1102,6 +1111,7 @@ class MainActivity : AppCompatActivity() {
         val out = engine.synthesize(a, curve, pitchShift()) { i, n ->
             if (n > 1) status(getString(R.string.msg_chunk_synth, i, n))
         }
+        AudioFx.limitPeak(out)
         AudioUtils.writeWav(outFile, out, sr)
         history.add(outFile, sourceLabel)
         val dt = (System.currentTimeMillis() - t0) / 1000f

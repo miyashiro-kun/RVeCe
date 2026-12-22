@@ -6,7 +6,7 @@ Offline text-to-voice, voice changer and pitch editor using an RVC model exporte
 ## Models needed (ONNX, picked inside the app)
 - Your RVC voice model exported to ONNX (inputs: phone, phone_lengths, pitch, pitchf, ds, rnd)
 - ContentVec / HuBERT (vec-768-layer-12.onnx for v2, vec-256-layer-9.onnx for v1)
-- RMVPE pitch model (rmvpe.onnx)
+- RMVPE pitch model (rmvpe.onnx) - optional if you pick the YIN or Autocorr + Viterbi pitch algorithm (pure Kotlin, no model)
 
 Set the sample rate field to your model's rate (32000 / 40000 / 48000).
 
@@ -24,6 +24,11 @@ After any conversion the detected pitch appears as a piano roll (grey = original
 - Smooth, Snap notes (auto-tune), Flatten (robotic), +1 / -1 semitone, Undo, Reset.
 - Tools apply to the selection, or to the whole clip if nothing is selected.
 - "Render edited pitch" re-runs only the voice model, so it is much faster than the first conversion.
+
+## Quality notes
+- **Protect** (Models page, 0-0.5): with an index loaded, unvoiced frames (consonants, breath) keep part of the original feature, like RVC's `protect`. 0.5 = off.
+- Long clips are synthesised in 15 s pieces joined with a 40 ms sin^2 crossfade; the noise input is derived from the absolute frame number, so renders are deterministic and the timeline never shifts.
+- Analysis uses 0.5 s reflect padding at both ends; the output is scaled down if it would clip.
 
 Voice changer reads 16-bit PCM WAV. Long clips are processed in chunks, so there is no fixed length limit.
 

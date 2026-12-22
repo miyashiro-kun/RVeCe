@@ -42,6 +42,18 @@ object AudioFx {
         return x
     }
 
+    /**
+     * Mencegah pecah (clipping) pada hasil konversi: bila puncak melebihi [ceiling], seluruh klip
+     * diperkecil secara seragam (seperti RVC resmi). Klip yang sudah aman tidak diubah.
+     */
+    fun limitPeak(x: FloatArray, ceiling: Float = 0.98f) {
+        var peak = 0f
+        for (v in x) peak = max(peak, abs(v))
+        if (peak <= ceiling || peak <= 0f) return
+        val g = ceiling / peak
+        for (i in x.indices) x[i] *= g
+    }
+
     // ------------------------------------------------------------ high-pass
 
     /** Dua biquad Butterworth berurutan (24 dB per oktaf), memotong dengung dan hembusan angin. */

@@ -9,7 +9,7 @@ import java.security.MessageDigest
  * dipakai bersama dan tidak disalin ulang untuk setiap model.
  */
 class ModelStore(context: Context) {
-    class Profile(val files: List<File>, val sampleRate: String, val index: File?, val indexRate: Float)
+    class Profile(val files: List<File>, val sampleRate: String, val index: File?, val indexRate: Float, val protect: Float = 0.5f)
 
     private val dir = File(context.filesDir, "library").apply { mkdirs() }
     private val prefs = context.getSharedPreferences("models", Context.MODE_PRIVATE)
@@ -24,17 +24,18 @@ class ModelStore(context: Context) {
     fun get(name: String): Profile? {
         val p = prefs.getString(name, null)?.split("|") ?: return null
         val index = p.getOrNull(4)?.takeIf { it.isNotEmpty() }?.let { File(dir, it) }
-        return Profile(p.take(3).map { File(dir, it) }, p[3], index, p.getOrNull(5)?.toFloatOrNull() ?: 0.5f)
+        return Profile(p.take(3).map { File(dir, it) }, p[3], index, p.getOrNull(5)?.toFloatOrNull() ?: 0.5f,
+            p.getOrNull(6)?.toFloatOrNull() ?: 0.5f)
     }
 
     /** Memindahkan berkas ke pustaka (jika belum di sana), lalu mencatat model. */
-    fun save(name: String, files: List<File>, sampleRate: String, index: File?, rate: Float): Profile {
+    fun save(name: String, files: List<File>, sampleRate: String, index: File?, rate: Float, protect: Float = 0.5f): Profile {
         val stored = files.map { keep(it) }
         val storedIndex = index?.let { keep(it) }
-        val names = stored.map { it.name } + sampleRate + (storedIndex?.name ?: "") + rate.toString()
+        val names = stored.map { it.name } + sampleRate + (storedIndex?.name ?: "") + rate.toString() + protect.toString()
         prefs.edit().putString(name, names.joinToString("|")).apply()
         lastUsed = name
-        return Profile(stored, sampleRate, storedIndex, rate)
+        return Profile(stored, sampleRate, storedIndex, rate, protect)
     }
 
     fun delete(name: String, inUse: List<File?>) {

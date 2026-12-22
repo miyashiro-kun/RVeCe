@@ -7,7 +7,6 @@ import ai.onnxruntime.TensorInfo
 import java.io.File
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
-import java.util.Random
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
@@ -46,6 +45,12 @@ class RvcEngine {
     private var retrievedFor: Analysis? = null
     private var retrieved: Array<FloatArray>? = null
     @Volatile var indexRate = 0.5f
+
+    /**
+     * Seperti `protect` di RVC: 0..0,5. Pada frame tak bersuara (konsonan, napas) fitur asli dicampur
+     * kembali supaya tidak tergerus index. 0,5 = mati. Hanya berpengaruh bila index aktif.
+     */
+    @Volatile var protect = 0.5f
 
     /**
      * Ambang suara bersuara RMVPE. RVC memakai 0,03, tetapi pada acapella dengan napas/reverb ambang itu
@@ -98,6 +103,31 @@ class RvcEngine {
      * @param onChunk dipanggil (bagian ke-i, jumlah bagian) sebelum tiap potongan diproses
      */
     fun analyze(rawAudio16k: FloatArray, onChunk: (Int, Int) -> Unit = { _, _ -> }): Analysis {
+        // Bantalan pantulan (reflect) di kedua ujung, seperti RVC resmi, agar awal/akhir klip tidak
+        // berartefak. Kelipatan 320 sampel menjaga fitur (50/dtk) dan f0 (100/dtk) tetap sejajar;
+        // bantalan dibuang lagi setelah analisis.
+        val pad = (min(EDGE_PAD, rawAudio16k.size - 1) / 320) * 320
+        if (pad < 320) return analyzeCore(rawAudio16k, onChunk)
+        val n = rawAudio16k.size
+        val padded = FloatArray(n + 2 * pad) { i ->
+            val k = i - pad
+            when {
+                k < 0 -> rawAudio16k[-k]
+                k >= n -> rawAudio16k[2 * (n - 1) - k]
+                else -> rawAudio16k[k]
+            }
+        }
+        val a = analyzeCore(padded, onChunk)
+        val fp = pad / 320
+        val keepF = a.feats.size - 2 * fp
+        if (keepF <= 0) return a
+        val feats = Array(keepF) { a.feats[fp + it] }
+        val f0Len = max(0, min(a.f0.size - fp * 2, n / 160 + 1))
+        val f0 = a.f0.copyOfRange(fp * 2, fp * 2 + f0Len)
+        return Analysis(feats, f0)
+    }
+
+    private fun analyzeCore(rawAudio16k: FloatArray, onChunk: (Int, Int) -> Unit): Analysis {
         val audio16k = AudioFx.rvcHighPass(rawAudio16k)
         val n = audio16k.size
         if (n <= SINGLE_PASS) {
@@ -357,25 +387,44 @@ class RvcEngine {
     ): FloatArray {
         require(a.feats.isNotEmpty()) { "No features" }
         val feats = applyIndex(a)
-        val total = min(feats.size * 2, f0.size)
+        // Frame fitur terakhir diulang satu kali (seperti RVC) agar ekor klip tidak terpotong.
+        val total = min(feats.size * 2 + 2, f0.size)
         require(total > 0) { "Audio too short" }
-        if (total <= SYN_CHUNK + 2 * SYN_CTX) return synthRange(feats, f0, 0, total, pitchShift)
+        if (total <= SYN_CHUNK + 2 * SYN_CTX) return synthRange(a.feats, feats, f0, 0, total, pitchShift)
 
-        // Audio panjang: sintesis per 15 detik dengan konteks 0,5 detik, lalu konteksnya dibuang.
+        // Audio panjang: sintesis per 15 detik dengan konteks 0,5 detik. Batas antar-potongan
+        // di-crossfade (sin^2) selama XFADE frame. Noise acak diturunkan dari nomor frame absolut,
+        // jadi kedua potongan memakai noise yang sama di daerah tumpang tindih, dan garis waktu
+        // tidak bergeser (penting untuk editor pitch).
         val parts = ArrayList<FloatArray>()
         val count = (total + SYN_CHUNK - 1) / SYN_CHUNK
+        var tail: FloatArray? = null
         var a0 = 0
         var idx = 0
         while (a0 < total) {
             onChunk(++idx, count)
             val b0 = min(total, a0 + SYN_CHUNK)
+            val last = b0 == total
             val lo = max(0, a0 - SYN_CTX)
             val hi = min(total, b0 + SYN_CTX)
-            val out = synthRange(feats, f0, lo, hi, pitchShift)
+            val out = synthRange(a.feats, feats, f0, lo, hi, pitchShift)
             val perFrame = out.size / (hi - lo)
             val from = min(out.size, (a0 - lo) * perFrame)
-            val to = min(out.size, from + (b0 - a0) * perFrame)
-            parts.add(out.copyOfRange(from, to))
+            val coreLen = (b0 - a0) * perFrame
+            val xf = XFADE * perFrame
+            val wantTo = from + coreLen + (if (last) 0 else xf)
+            val seg = out.copyOfRange(from, min(out.size, wantTo))
+            val prev = tail
+            if (prev != null) {
+                val m = min(prev.size, seg.size)
+                for (i in 0 until m) {
+                    val w = Math.sin(0.5 * Math.PI * (i + 0.5) / m).let { (it * it).toFloat() }
+                    seg[i] = prev[i] * (1f - w) + seg[i] * w
+                }
+            }
+            val core = min(coreLen, seg.size)
+            parts.add(seg.copyOfRange(0, core))
+            tail = if (!last && seg.size >= core + xf) seg.copyOfRange(core, core + xf) else null
             a0 = b0
         }
         val all = FloatArray(parts.sumOf { it.size })
@@ -384,9 +433,27 @@ class RvcEngine {
         return all
     }
 
-    /** Sintesis frame dari lo sampai sebelum hi, memakai fitur dan f0 yang sudah utuh. */
+    /** Gaussian baku deterministik dari (frame absolut, kanal): hash splitmix64 + Box-Muller. */
+    private fun gauss(frame: Int, ch: Int): Float {
+        fun mix(x0: Long): Long {
+            var z = x0 + -0x61c8864680b583ebL
+            z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+            z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+            return z xor (z ushr 31)
+        }
+        val h = mix(NOISE_SEED xor (frame.toLong() shl 20) xor ch.toLong())
+        val h2 = mix(h)
+        val u1 = ((h ushr 11).toDouble() + 1.0) / 9007199254740993.0     // (0, 1]
+        val u2 = (h2 ushr 11).toDouble() / 9007199254740992.0            // [0, 1)
+        return (Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2)).toFloat()
+    }
+
+    /**
+     * Sintesis frame dari lo sampai sebelum hi.
+     * @param orig fitur HuBERT asli (untuk protect), @param feats fitur setelah index (bisa sama dengan orig)
+     */
     private fun synthRange(
-        feats: Array<FloatArray>, f0: FloatArray, lo: Int, hi: Int, pitchShift: Int
+        orig: Array<FloatArray>, feats: Array<FloatArray>, f0: FloatArray, lo: Int, hi: Int, pitchShift: Int
     ): FloatArray {
         val synth = synth ?: error("RVC model not loaded")
         val dim = feats[0].size
@@ -394,12 +461,21 @@ class RvcEngine {
         val factor = 2.0.pow(pitchShift / 12.0).toFloat()
         val melMin = 1127.0 * ln(1.0 + 50.0 / 700.0)
         val melMax = 1127.0 * ln(1.0 + 1100.0 / 700.0)
+        val prot = protect.coerceIn(0f, 0.5f)
+        val useProtect = prot < 0.5f && feats !== orig && orig.size == feats.size
 
         val phone = FloatArray(pLen * dim)
         val pitch = LongArray(pLen)
         val pitchf = FloatArray(pLen)
         for (i in 0 until pLen) {
-            System.arraycopy(feats[(lo + i) / 2], 0, phone, i * dim, dim)
+            val src = min((lo + i) / 2, feats.size - 1)
+            if (useProtect && f0[lo + i] < 1f) {
+                val m = feats[src]; val o = orig[src]
+                val base = i * dim
+                for (j in 0 until dim) phone[base + j] = m[j] * prot + o[j] * (1f - prot)
+            } else {
+                System.arraycopy(feats[src], 0, phone, i * dim, dim)
+            }
             val f = f0[lo + i] * factor
             pitchf[i] = f
             pitch[i] = if (f <= 0f) 1L else {
@@ -410,8 +486,10 @@ class RvcEngine {
         }
 
         val rnd = FloatArray(192 * pLen)
-        val rng = Random()
-        for (i in rnd.indices) rnd[i] = rng.nextGaussian().toFloat() * 0.66666f
+        for (i in 0 until pLen) {
+            val abs = lo + i
+            for (c in 0 until 192) rnd[c * pLen + i] = gauss(abs, c) * 0.66666f
+        }
 
         val inputs = HashMap<String, OnnxTensor>()
         try {
@@ -462,6 +540,11 @@ class RvcEngine {
         /** Dalam frame 10 ms; keduanya genap agar tetap sejajar dengan fitur (2 frame per fitur). */
         const val SYN_CHUNK = 1500
         const val SYN_CTX = 50
+        /** Crossfade antar-potongan sintesis, dalam frame 10 ms (40 ms). */
+        const val XFADE = 4
+        /** Bantalan pantulan di tiap ujung analisis (0,5 dtk @16 kHz). */
+        const val EDGE_PAD = 8000
+        const val NOISE_SEED = 0x243F6A8885A308D3L
         const val F0_MIN = 50f
         const val F0_MAX = 1100f
         const val OCTAVE_FIX_MAX = 30
