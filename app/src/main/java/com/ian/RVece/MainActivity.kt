@@ -118,7 +118,7 @@ class MainActivity : AppCompatActivity() {
     /** Rekaman mentah terakhir (16 kHz), supaya bisa diproses ulang dengan pengaturan pembersih lain. */
     @Volatile private var lastRaw: FloatArray? = null
     private lateinit var switchHw: MaterialSwitch
-    private val fxDefaults = mapOf("fx_nr" to 60f, "fx_gate" to 60f, "fx_comp" to 30f, "fx_hp" to 80f)
+    private val fxDefaults = mapOf("fx_nr2" to 0f, "fx_gate2" to 0f, "fx_comp2" to 0f, "fx_hp2" to 0f)
 
     private val outFile get() = File(getExternalFilesDir(null) ?: filesDir, "rvc_output.wav")
 
@@ -322,8 +322,8 @@ class MainActivity : AppCompatActivity() {
     private fun setupCleaner() {
         val prefs = getPreferences(MODE_PRIVATE)
         switchHw = findViewById(R.id.switchHw)
-        switchHw.isChecked = prefs.getBoolean("fx_hw", true)
-        switchHw.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("fx_hw", on).apply() }
+        switchHw.isChecked = prefs.getBoolean("fx_hw2", false)
+        switchHw.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("fx_hw2", on).apply() }
 
         fun bind(sliderId: Int, labelId: Int, key: String, text: (Int) -> String) {
             val slider = findViewById<Slider>(sliderId)
@@ -335,19 +335,19 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putFloat(key, v).apply()
             }
         }
-        bind(R.id.sliderNr, R.id.tvNr, "fx_nr") { getString(R.string.fx_nr, it) }
-        bind(R.id.sliderGate, R.id.tvGate, "fx_gate") { getString(R.string.fx_gate, it) }
-        bind(R.id.sliderComp, R.id.tvComp, "fx_comp") { getString(R.string.fx_comp, it) }
-        bind(R.id.sliderHp, R.id.tvHp, "fx_hp") {
+        bind(R.id.sliderNr, R.id.tvNr, "fx_nr2") { getString(R.string.fx_nr, it) }
+        bind(R.id.sliderGate, R.id.tvGate, "fx_gate2") { getString(R.string.fx_gate, it) }
+        bind(R.id.sliderComp, R.id.tvComp, "fx_comp2") { getString(R.string.fx_comp, it) }
+        bind(R.id.sliderHp, R.id.tvHp, "fx_hp2") {
             if (it == 0) getString(R.string.fx_hp_off) else getString(R.string.fx_hp, it)
         }
 
         findViewById<View>(R.id.btnFxReset).setOnClickListener {
-            findViewById<Slider>(R.id.sliderNr).value = fxDefaults.getValue("fx_nr")
-            findViewById<Slider>(R.id.sliderGate).value = fxDefaults.getValue("fx_gate")
-            findViewById<Slider>(R.id.sliderComp).value = fxDefaults.getValue("fx_comp")
-            findViewById<Slider>(R.id.sliderHp).value = fxDefaults.getValue("fx_hp")
-            switchHw.isChecked = true
+            findViewById<Slider>(R.id.sliderNr).value = fxDefaults.getValue("fx_nr2")
+            findViewById<Slider>(R.id.sliderGate).value = fxDefaults.getValue("fx_gate2")
+            findViewById<Slider>(R.id.sliderComp).value = fxDefaults.getValue("fx_comp2")
+            findViewById<Slider>(R.id.sliderHp).value = fxDefaults.getValue("fx_hp2")
+            switchHw.isChecked = false
         }
         findViewById<View>(R.id.btnReprocess).setOnClickListener {
             val raw = lastRaw ?: return@setOnClickListener note(getString(R.string.msg_no_recording))

@@ -119,7 +119,13 @@ def convert(pth, out_dir, synth_cls):
         net_g = synth_cls(*config, is_half=False, version=version)
     except TypeError:
         net_g = synth_cls(*config, is_half=False)
-    net_g.load_state_dict(cpt["weight"], strict=False)
+    res = net_g.load_state_dict(cpt["weight"], strict=False)
+    # enc_q hanya dipakai saat training, jadi boleh tidak ada di model final.
+    missing = [k for k in res.missing_keys if not k.startswith("enc_q.")]
+    if res.unexpected_keys:
+        print(f"  unexpected keys: {res.unexpected_keys}")
+    if missing:
+        raise SystemExit(f"{len(missing)} weights missing from {pth}, e.g. {missing[:10]}")
     net_g.eval()
 
     frames = 200
